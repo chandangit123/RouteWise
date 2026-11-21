@@ -1,0 +1,41 @@
+﻿# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# Node.js
+node_modules/
+dist/
+
+# C++ build files
+build/
+build-python/
+cmake-build-*/
+*.obj
+*.lib
+*.exp
+*.dll
+*.pyd
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Generated executables and cache
+*.exe
+cache/
+
+# Large road-network datasets
+data/**/*.pbf
+data/**/*.csv
+data/**/*.graphml
+

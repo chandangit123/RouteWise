@@ -108,4 +108,32 @@ export const getRoadRouteGeometry = async (path, mode) => {
 };
 
 
+export const getMetroStatus = async () => {
+  const response = await api.get("/api/transit/metro/status");
+  return response.data;
+};
+
+export const getNearbyMetroStations = async (latitude, longitude, limit = 5) => {
+  const response = await api.get("/api/transit/metro/stations/nearby", {
+    params: { latitude, longitude, limit },
+  });
+  return response.data;
+};
+
+export const planMetroJourney = async (origin, destination) => {
+  const response = await api.post("/api/transit/metro/plan", {
+    origin: {
+      name: origin.name,
+      latitude: Number(origin.latitude),
+      longitude: Number(origin.longitude),
+    },
+    destination: {
+      name: destination.name,
+      latitude: Number(destination.latitude),
+      longitude: Number(destination.longitude),
+    },
+  });
+  return response.data;
+};
+
 export default api;

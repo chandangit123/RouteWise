@@ -5,9 +5,8 @@ import {
 } from "lucide-react";
 import LocationSearch from "../components/LocationSearch";
 import MapView from "../components/MapView";
-import MetroJourneyPanel from "../components/MetroJourneyPanel";
 import {
-  compareRoadRoutes, getRoadRouteGeometry, getApiErrorMessage,
+  planJourneys, getApiErrorMessage,
   updateTrafficScenario,
 } from "../services/api";
 
@@ -40,12 +39,11 @@ export default function Home() {
   const [destinationLocation, setDestinationLocation] = useState(null);
   const [source, setSource] = useState("");
   const [destination, setDestination] = useState("");
-  const [results, setResults] = useState(null);
-  const [selectedMode, setSelectedMode] = useState("fastest");
-  const [routeGeometries, setRouteGeometries] = useState({});
-  const [metroJourney, setMetroJourney] = useState(null);
+  const [journeyPlan, setJourneyPlan] = useState(null);
+  const [selectedJourneyId, setSelectedJourneyId] = useState(null);
+  const [preference, setPreference] = useState("fastest");
+  const [permittedModes, setPermittedModes] = useState(["car", "metro"]);
   const [loading, setLoading] = useState(false);
-  const [geometryLoading, setGeometryLoading] = useState(false);
   const [error, setError] = useState("");
   const [trafficScenario, setTrafficScenario] = useState("normal");
   const [trafficLoading, setTrafficLoading] = useState(false);
@@ -71,12 +69,12 @@ export default function Home() {
       setError("Your starting point and destination must be different.");
       return;
     }
-    setLoading(true); setError(""); setResults(null); setRouteGeometries({}); setMetroJourney(null);
+    if (!permittedModes.length) { setError("Select at least one transport mode."); return; }
+    setLoading(true); setError(""); setJourneyPlan(null); setSelectedJourneyId(null);
     try {
-      const data = await compareRoadRoutes(normalized.source, normalized.destination);
-      setResults(data.routes);
-      const first = ["fastest", "shortest", "cheapest"].find((key) => data.routes[key]?.found);
-      setSelectedMode(first || "fastest");
+      const data = await planJourneys(normalized.source, normalized.destination, { preference, permittedModes, alternatives: 8 });
+      setJourneyPlan(data);
+      setSelectedJourneyId(data.recommended_alternative_id || data.alternatives?.[0]?.id || null);
     } catch (err) {
       setError(getApiErrorMessage(err, "We couldn't calculate routes. Check that the routing service is running."));
     } finally { setLoading(false); }
@@ -101,9 +99,10 @@ export default function Home() {
     try {
       await updateTrafficScenario(value);
       setTrafficScenario(value);
-      if (normalized && results) {
-        const data = await compareRoadRoutes(normalized.source, normalized.destination);
-        setResults(data.routes);
+      if (normalized && journeyPlan) {
+        const data = await planJourneys(normalized.source, normalized.destination, { preference, permittedModes, alternatives: 8 });
+        setJourneyPlan(data);
+        setSelectedJourneyId(data.recommended_alternative_id || data.alternatives?.[0]?.id || null);
       }
     } catch (err) { setError(getApiErrorMessage(err, "Traffic scenario could not be updated.")); }
     finally { setTrafficLoading(false); }
@@ -111,11 +110,14 @@ export default function Home() {
 
   function swapLocations() {
     setSourceLocation(destinationLocation); setDestinationLocation(sourceLocation);
-    setSource(destination); setDestination(source); setResults(null); setMetroJourney(null); setError("");
+    setSource(destination); setDestination(source); setJourneyPlan(null); setSelectedJourneyId(null); setError("");
   }
 
-  const selectedResult = results?.[selectedMode];
-  const activeMap = Object.keys(routeGeometries).length > 0 || Boolean(metroJourney);
+  const selectedJourney = journeyPlan?.alternatives?.find((item) => item.id === selectedJourneyId) || journeyPlan?.alternatives?.[0];
+  const activeMap = Boolean(selectedJourney?.legs?.some((leg) => leg.geometry?.length > 1));
+  const formatDuration = (seconds) => { const mins = Math.max(0, Math.round(Number(seconds || 0) / 60)); return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} hr ${mins % 60} min`; };
+  const formatDistance = (meters) => Number(meters || 0) >= 1000 ? `${(Number(meters) / 1000).toFixed(1)} km` : `${Math.round(Number(meters || 0))} m`;
+  const toggleMode = (mode) => setPermittedModes((current) => current.includes(mode) ? current.filter((item) => item !== mode) : [...current, mode]);
 
   return (
     <div className="rw-app">
@@ -167,11 +169,12 @@ export default function Home() {
           <form className="rw-planner-card" onSubmit={handleSearch}>
             <div className="rw-planner-head"><div><span className="rw-live-dot"/> NEW JOURNEY</div><span>ROAD + METRO OPTIONS</span></div>
             <div className="rw-fields">
-              <LocationSearch label="YOUR STARTING POINT" placeholder="Search a place, station or address" selectedLocation={sourceLocation} allowCurrentLocation onSelect={(location) => { setSourceLocation(location); setSource(location?.name || ""); setResults(null); setError(""); }}/>
+              <LocationSearch label="YOUR STARTING POINT" placeholder="Search a place, station or address" selectedLocation={sourceLocation} allowCurrentLocation onSelect={(location) => { setSourceLocation(location); setSource(location?.name || ""); setJourneyPlan(null); setSelectedJourneyId(null); setError(""); }}/>
               <button type="button" className="rw-swap" onClick={swapLocations} aria-label="Swap origin and destination"><ArrowDownUp size={17}/></button>
               <LocationSearch label="YOUR DESTINATION" placeholder="Where do you want to go?" selectedLocation={destinationLocation} onSelect={(location) => { setDestinationLocation(location); setDestination(location?.name || ""); setResults(null); setError(""); }}/>
             </div>
-            <div className="rw-planner-bottom"><div className="rw-plan-note"><ShieldCheck size={15}/> Real locations · Existing road engine · Configured metro data</div><button type="submit" className="rw-submit" disabled={loading}>{loading ? <><span className="rw-button-spinner"/> Calculating</> : <>Find my route <ArrowRight size={17}/></>}</button></div>
+            <div className="rw-planner-bottom"><div className="rw-plan-note"><ShieldCheck size={15}/> Real locations · Road graph · Configured GTFS metro</div><button type="submit" className="rw-submit" disabled={loading || !permittedModes.length}>{loading ? <><span className="rw-button-spinner"/> Calculating</> : <>Find my route <ArrowRight size={17}/></>}</button></div>
+            <div className="rw-journey-controls"><label>OPTIMIZE <select value={preference} onChange={(event) => setPreference(event.target.value)}><option value="fastest">Fastest journey</option><option value="cheapest">Lowest modelled road cost</option><option value="least_walking">Least walking</option><option value="fewest_transfers">Fewest transfers</option><option value="balanced">Balanced</option></select></label><div className="rw-mode-toggles"><span>TRAVEL BY</span><label><input type="checkbox" checked={permittedModes.includes("car")} onChange={() => toggleMode("car")}/> Car</label><label><input type="checkbox" checked={permittedModes.includes("metro")} onChange={() => toggleMode("metro")}/> Metro</label></div></div>
             {error && <div className="rw-error"><X size={15}/>{error}</div>}
           </form>
         </section>
@@ -181,9 +184,9 @@ export default function Home() {
           <div className="rw-map-frame">
             <div className="rw-map-frame-head"><div><span className="rw-map-live"/><strong>NETWORK VIEW</strong><small>{activeMap ? "ROUTE GEOMETRY LOADED" : "AWAITING YOUR JOURNEY"}</small></div><span>OPENSTREETMAP <span>·</span> LEAFLET</span></div>
             <div className="rw-map-canvas">
-              <MapView geometry={routeGeometries[selectedMode]?.geometry || []} routes={routeGeometries} selectedMode={selectedMode} source={selectedResult?.source_node ? {...selectedResult.source_node, name: source} : null} destination={selectedResult?.destination_node ? {...selectedResult.destination_node, name: destination} : null} metroJourney={metroJourney} journeyOrigin={sourceLocation} journeyDestination={destinationLocation}/>
+              <MapView journeyAlternative={selectedJourney} journeyOrigin={sourceLocation} journeyDestination={destinationLocation}/>
               {!activeMap && <div className="rw-map-empty"><div className="rw-map-empty-icon"><Compass size={25}/></div><span>YOUR MAP STARTS HERE</span><strong>Choose a destination.<br/>We'll take it from there.</strong><small>Real map geometry appears after a route is calculated.</small></div>}
-              {geometryLoading && <div className="rw-map-loading"><span className="rw-button-spinner"/> Loading route geometry…</div>}
+              
             </div>
             <div className="rw-map-frame-foot"><span><i className="rw-legend-road"/> ROAD ROUTE</span><span><i className="rw-legend-metro"/> METRO LINE</span><span><i className="rw-legend-walk"/> WALKING ESTIMATE</span><span className="rw-map-disclaimer">Geometry shown only when supplied by routing data</span></div>
           </div>

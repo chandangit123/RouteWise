@@ -22,7 +22,7 @@ road_router_lock = RLock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global road_router
+    global road_router, metro_network
 
     print("\nStarting RouteWise API...")
     print("Initializing real road network...")
@@ -34,10 +34,22 @@ async def lifespan(app: FastAPI):
     print(f"Directed edges: {road_router.edge_count:,}")
     print("Real-road routing is ready.")
 
+    # Metro data is optional. Road routing remains available without it.
+    if METRO_GTFS_PATH.exists():
+        try:
+            metro_network = MetroNetwork(METRO_GTFS_PATH)
+            print(f"Metro GTFS loaded: {metro_network.status()}")
+        except (ValueError, OSError) as error:
+            metro_network = None
+            print(f"Metro GTFS could not be loaded: {error}")
+    else:
+        print("Delhi Metro GTFS not configured; metro endpoints will report unavailable.")
+
     yield
 
     print("Shutting down RouteWise API...")
     road_router = None
+    metro_network = None
 
 # --------------------------------------------------
 # APPLICATION SETUP
@@ -658,21 +670,6 @@ metro_network_lock = RLock()
 class TransitJourneyRequest(BaseModel):
     origin: LocationPoint
     destination: LocationPoint
-
-
-@app.on_event("startup")
-def load_optional_metro_feed():
-    """Load a locally supplied GTFS archive; never download or invent a feed."""
-    global metro_network
-    if not METRO_GTFS_PATH.exists():
-        print("Delhi Metro GTFS not configured; metro endpoints will report unavailable.")
-        return
-    try:
-        metro_network = MetroNetwork(METRO_GTFS_PATH)
-        print(f"Metro GTFS loaded: {metro_network.status()}")
-    except (ValueError, OSError) as error:
-        metro_network = None
-        print(f"Metro GTFS could not be loaded: {error}")
 
 
 @app.get("/api/transit/metro/status")

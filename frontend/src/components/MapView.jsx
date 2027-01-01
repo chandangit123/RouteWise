@@ -125,6 +125,7 @@ export default function MapView({
   metroJourney = null,
   journeyOrigin = null,
   journeyDestination = null,
+  journeyAlternative = null,
 }) {
   // Route-specific colors and labels
   const routeStyles = {
@@ -166,7 +167,8 @@ export default function MapView({
   );
 
   // Include metro shape geometry when fitting the combined journey.
-  const metroPositions = (metroJourney?.legs || []).flatMap((leg) => leg.geometry || []);
+  const unifiedLegs = journeyAlternative?.legs || [];
+  const metroPositions = unifiedLegs.flatMap((leg) => leg.geometry || []);
   const roadPositions = routePositions.length ? routePositions : geometry;
   const accessPositions = journeyOrigin && metroJourney?.origin_station
     ? [[Number(journeyOrigin.lat ?? journeyOrigin.latitude), Number(journeyOrigin.lon ?? journeyOrigin.longitude ?? journeyOrigin.lng)], [metroJourney.origin_station.latitude, metroJourney.origin_station.longitude]]
@@ -174,10 +176,11 @@ export default function MapView({
   const egressPositions = journeyDestination && metroJourney?.destination_station
     ? [[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude], [Number(journeyDestination.lat ?? journeyDestination.latitude), Number(journeyDestination.lon ?? journeyDestination.longitude ?? journeyDestination.lng)]]
     : [];
-  const mapPositions = [...roadPositions, ...metroPositions, ...accessPositions, ...egressPositions]
+  const unifiedPositions = unifiedLegs.flatMap((leg) => leg.geometry || []);
+  const mapPositions = [...roadPositions, ...metroPositions, ...unifiedPositions, ...accessPositions, ...egressPositions]
     .filter((point) => Array.isArray(point) && point.length >= 2 && point.every((value) => Number.isFinite(Number(value))));
 
-  if (mapPositions.length === 0) {
+  if (mapPositions.length === 0 && !journeyAlternative) {
     return (
       <div className="map-placeholder">
         Road geometry is not available.
@@ -357,6 +360,19 @@ export default function MapView({
           </CircleMarker>
         )}
 
+        {/* Unified journey legs: road and GTFS geometry share one map. */}
+        {unifiedLegs.map((leg, index) => {
+          const positions = leg.geometry || [];
+          if (positions.length < 2) return null;
+          const raw = String(leg.line_color || "").replace(/^#/, "");
+          const color = leg.mode === "metro" && /^[0-9a-fA-F]{6}$/.test(raw) ? `#${raw}` : leg.mode === "metro" ? "#176b50" : leg.mode === "walk" ? "#64748b" : "#ea8a25";
+          return <React.Fragment key={`unified-${journeyAlternative.id}-${index}`}>
+            <Polyline positions={positions} pathOptions={{ color, weight: leg.mode === "walk" ? 4 : 6, opacity: 0.95, dashArray: leg.mode === "walk" ? "6 7" : undefined, lineCap: "round", lineJoin: "round" }}>
+              <Popup><strong>{leg.mode.toUpperCase()}</strong><br/>{leg.start?.name} → {leg.end?.name}<br/>{Math.round(Number(leg.duration_seconds || 0) / 60)} min · {(Number(leg.distance_m || 0) / 1000).toFixed(2)} km<br/>{leg.estimate_status}</Popup>
+            </Polyline>
+          </React.Fragment>;
+        })}
+        {unifiedLegs.filter((leg) => leg.mode === "walk" && leg.geometry?.length !== 2 && leg.start?.coordinates && leg.end?.coordinates).map((leg, index) => <Polyline key={`approx-walk-${index}`} positions={[leg.start.coordinates, leg.end.coordinates]} pathOptions={{ color: "#64748b", weight: 3, dashArray: "5 7", opacity: 0.8 }}><Popup>Approximate straight-line walking estimate · Not pedestrian-routed</Popup></Polyline>)}
         {/* ---------------------------------- */}
         {/* STARTING POINT */}
         {/* ---------------------------------- */}
@@ -440,7 +456,7 @@ export default function MapView({
           </div>
         ))}
 
-        {metroJourney && (
+        {(metroJourney || journeyAlternative?.mode === "metro") && (
           <div className="metro-route-legend-item">
             <span className="legend-line metro-legend-line" />
             <span>Metro</span>

@@ -235,10 +235,12 @@ class MetroNetwork:
 
     def status(self) -> dict[str, Any]:
         today = date.today()
+        weekday_key = today.strftime("%A").lower()
         current_periods = [
             period for period in self.service_periods
             if _gtfs_date(period["start_date"].replace("-", "")) <= today
             <= _gtfs_date(period["end_date"].replace("-", ""))
+            and period["weekdays"].get(weekday_key, False)
         ]
         coverage_start = min((p["start_date"] for p in self.service_periods), default=None)
         coverage_end = max((p["end_date"] for p in self.service_periods), default=None)

@@ -1,0 +1,263 @@
+"""GTFS-backed Delhi NCR metro network.
+
+This module intentionally does not claim live departures or current timetables.
+It builds station connectivity from a user-supplied GTFS ZIP and estimates in-vehicle
+travel time from geographic distance until a verified current timetable is available.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import math
+import zipfile
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+
+EARTH_RADIUS_M = 6_371_008.8
+DEFAULT_METRO_SPEED_KMPH = 32.0
+DEFAULT_TRANSFER_SECONDS = 300
+MAX_ACCESS_WALK_METERS = 2_000
+
+
+def _distance_m(a: dict[str, Any], b: dict[str, Any]) -> float:
+    lat1, lon1 = math.radians(a["latitude"]), math.radians(a["longitude"])
+    lat2, lon2 = math.radians(b["latitude"]), math.radians(b["longitude"])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(min(1.0, h)))
+
+
+def _read_csv(archive: zipfile.ZipFile, filename: str) -> list[dict[str, str]]:
+    try:
+        raw = archive.read(filename)
+    except KeyError:
+        return []
+    text = raw.decode("utf-8-sig")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+class MetroNetwork:
+    """Loads GTFS stop/route topology and offers station and path queries."""
+
+    def __init__(self, feed_path: Path):
+        self.feed_path = Path(feed_path)
+        self.stops: dict[str, dict[str, Any]] = {}
+        self.routes: dict[str, dict[str, Any]] = {}
+        self.adjacency: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        self._load()
+
+    def _load(self) -> None:
+        if not self.feed_path.exists():
+            raise FileNotFoundError(f"Metro GTFS file not found: {self.feed_path}")
+
+        with zipfile.ZipFile(self.feed_path) as archive:
+            names = set(archive.namelist())
+            required = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
+            missing = required - names
+            if missing:
+                raise ValueError(f"GTFS feed is missing required files: {sorted(missing)}")
+
+            for row in _read_csv(archive, "stops.txt"):
+                try:
+                    lat, lon = float(row["stop_lat"]), float(row["stop_lon"])
+                except (KeyError, ValueError):
+                    continue
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                    continue
+                stop_id = row.get("stop_id", "").strip()
+                if not stop_id:
+                    continue
+                self.stops[stop_id] = {
+                    "stop_id": stop_id,
+                    "name": row.get("stop_name", stop_id).strip(),
+                    "latitude": lat,
+                    "longitude": lon,
+                    "parent_station": row.get("parent_station", "").strip() or None,
+                    "location_type": row.get("location_type", "0"),
+                }
+
+            for row in _read_csv(archive, "routes.txt"):
+                route_id = row.get("route_id", "").strip()
+                if route_id:
+                    self.routes[route_id] = {
+                        "route_id": route_id,
+                        "short_name": row.get("route_short_name", "").strip(),
+                        "long_name": row.get("route_long_name", "").strip(),
+                        "color": row.get("route_color", "").strip() or None,
+                        "text_color": row.get("route_text_color", "").strip() or None,
+                        "route_type": row.get("route_type", ""),
+                    }
+
+            trip_routes = {
+                row.get("trip_id", ""): row.get("route_id", "")
+                for row in _read_csv(archive, "trips.txt")
+            }
+
+            # Build topology from stop order. Timetable departure times are
+            # deliberately not used because the public DMRC snapshot may be expired.
+            sequences: dict[str, list[tuple[int, str]]] = defaultdict(list)
+            for row in _read_csv(archive, "stop_times.txt"):
+                try:
+                    sequence = int(row.get("stop_sequence", ""))
+                except ValueError:
+                    continue
+                trip_id = row.get("trip_id", "")
+                stop_id = row.get("stop_id", "")
+                if trip_id in trip_routes and stop_id in self.stops:
+                    sequences[trip_id].append((sequence, stop_id))
+
+            seen_edges: set[tuple[str, str, str]] = set()
+            for trip_id, entries in sequences.items():
+                route_id = trip_routes[trip_id]
+                entries.sort()
+                for (_, from_id), (_, to_id) in zip(entries, entries[1:]):
+                    key = (from_id, to_id, route_id)
+                    if key in seen_edges:
+                        continue
+                    seen_edges.add(key)
+                    a, b = self.stops[from_id], self.stops[to_id]
+                    distance = _distance_m(a, b)
+                    if distance <= 0:
+                        continue
+                    duration = distance / (DEFAULT_METRO_SPEED_KMPH * 1000 / 3600)
+                    self.adjacency[from_id].append({
+                        "to": to_id,
+                        "route_id": route_id,
+                        "distance_m": distance,
+                        "duration_s": duration,
+                        "transfer": False,
+                    })
+
+            # Explicit GTFS transfers are the only transfer edges accepted.
+            for row in _read_csv(archive, "transfers.txt"):
+                from_id, to_id = row.get("from_stop_id", ""), row.get("to_stop_id", "")
+                if from_id not in self.stops or to_id not in self.stops:
+                    continue
+                try:
+                    transfer_s = float(row.get("min_transfer_time") or DEFAULT_TRANSFER_SECONDS)
+                except ValueError:
+                    transfer_s = DEFAULT_TRANSFER_SECONDS
+                self.adjacency[from_id].append({
+                    "to": to_id,
+                    "route_id": None,
+                    "distance_m": _distance_m(self.stops[from_id], self.stops[to_id]),
+                    "duration_s": max(60.0, transfer_s),
+                    "transfer": True,
+                })
+
+        if not self.stops or not self.adjacency:
+            raise ValueError("GTFS feed contains no usable metro station connectivity.")
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "status": "ready",
+            "feed_file": self.feed_path.name,
+            "stations": len(self.stops),
+            "routes": len(self.routes),
+            "directed_connections": sum(len(edges) for edges in self.adjacency.values()),
+            "routing": "GTFS stop sequence topology",
+            "timetable_status": "not_used",
+            "time_estimates": "distance-based estimate; not a published timetable",
+            "live_departures": False,
+        }
+
+    def nearby_stations(self, latitude: float, longitude: float, limit: int = 5) -> list[dict[str, Any]]:
+        origin = {"latitude": latitude, "longitude": longitude}
+        ranked = []
+        for stop in self.stops.values():
+            if stop["location_type"] not in ("0", ""):
+                continue
+            distance = _distance_m(origin, stop)
+            ranked.append((distance, stop))
+        ranked.sort(key=lambda item: item[0])
+        return [
+            {**stop, "distance_m": round(distance)}
+            for distance, stop in ranked[:limit]
+        ]
+
+    def plan(self, origin: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
+        import heapq
+
+        origin_station = self.nearby_stations(origin["latitude"], origin["longitude"], 1)
+        destination_station = self.nearby_stations(destination["latitude"], destination["longitude"], 1)
+        if not origin_station or not destination_station:
+            raise ValueError("No metro stations are available in the loaded feed.")
+        start, end = origin_station[0], destination_station[0]
+        if start["distance_m"] > MAX_ACCESS_WALK_METERS or end["distance_m"] > MAX_ACCESS_WALK_METERS:
+            raise ValueError("Nearest metro station is more than 2 km away. Metro-only routing is not suitable for this journey.")
+
+        start_id, end_id = start["stop_id"], end["stop_id"]
+        queue = [(0.0, 0, start_id)]
+        best = {start_id: (0.0, 0)}
+        previous: dict[str, tuple[str, dict[str, Any]]] = {}
+
+        while queue:
+            cost, changes, current = heapq.heappop(queue)
+            if (cost, changes) != best.get(current):
+                continue
+            if current == end_id:
+                break
+            for edge in self.adjacency.get(current, []):
+                next_changes = changes
+                if not edge["transfer"] and current in previous:
+                    previous_edge = previous[current][1]
+                    if not previous_edge["transfer"] and previous_edge["route_id"] != edge["route_id"]:
+                        next_changes += 1
+                next_cost = cost + edge["duration_s"]
+                candidate = (next_cost, next_changes)
+                if candidate < best.get(edge["to"], (float("inf"), 10**9)):
+                    best[edge["to"]] = candidate
+                    previous[edge["to"]] = (current, edge)
+                    heapq.heappush(queue, (next_cost, next_changes, edge["to"]))
+
+        if end_id not in best:
+            raise ValueError("No connected metro journey was found between the nearest stations.")
+
+        path_edges = []
+        cursor = end_id
+        while cursor != start_id:
+            parent, edge = previous[cursor]
+            path_edges.append((parent, cursor, edge))
+            cursor = parent
+        path_edges.reverse()
+
+        legs = []
+        for from_id, to_id, edge in path_edges:
+            route = self.routes.get(edge["route_id"], {}) if edge["route_id"] else {}
+            legs.append({
+                "mode": "walk" if edge["transfer"] else "metro",
+                "from": self.stops[from_id],
+                "to": self.stops[to_id],
+                "line": route.get("long_name") or route.get("short_name") or "Metro",
+                "line_id": edge["route_id"],
+                "distance_m": round(edge["distance_m"]),
+                "duration_seconds": round(edge["duration_s"]),
+                "transfer": edge["transfer"],
+                "instructions": (
+                    [f"Transfer inside/near the station to {route.get('long_name') or route.get('short_name') or 'the connecting line'}."] 
+                    if edge["transfer"] else
+                    [f"Board {route.get('long_name') or route.get('short_name') or 'the metro line'} at {self.stops[from_id]['name']} and alight at {self.stops[to_id]['name']}."]
+                ),
+            })
+
+        total_seconds = sum(leg["duration_seconds"] for leg in legs)
+        return {
+            "status": "indicative",
+            "origin_station": start,
+            "destination_station": end,
+            "access_walk_m": start["distance_m"],
+            "egress_walk_m": end["distance_m"],
+            "estimated_metro_duration_seconds": total_seconds,
+            "estimated_total_duration_seconds": total_seconds + (start["distance_m"] + end["distance_m"]) / 1.25,
+            "transfer_count": sum(1 for leg in legs if leg["transfer"]),
+            "legs": legs,
+            "data_quality": {
+                "source": "GTFS static feed supplied by project operator",
+                "schedule_used": False,
+                "fare_available": False,
+                "live_status": False,
+                "warning": "Indicative station-to-station route. Time is distance-based; confirm service, fare and interchange details with DMRC before travel."
+            },
+        }

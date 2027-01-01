@@ -124,6 +124,7 @@ export default function Home() {
   const [geometryLoading, setGeometryLoading] = useState(false);
   const [geometryError, setGeometryError] = useState("");
   const [routeGeometries, setRouteGeometries] = useState({});
+  const [metroJourney, setMetroJourney] = useState(null);
 
   // Traffic scenario states
   const [trafficScenario, setTrafficScenario] = useState("normal");
@@ -511,7 +512,7 @@ const handleTrafficChange = async (nextScenario) => {
                 Road route comparison
               </span>
             </div>
-            <p className="routing-scope-note">These results compare road-network routes. Metro and bus itineraries will appear here once a verified transit dataset is connected.</p>
+            <p className="routing-scope-note">Road routes are calculated by the C++ engine. The metro overlay uses static GTFS station and route-shape data with indicative, non-timetable travel times.</p>
             <div className="traffic-control">
               <div className="traffic-control-info">
                 <strong>Traffic Conditions</strong>
@@ -628,7 +629,7 @@ const handleTrafficChange = async (nextScenario) => {
             )}
 
             
-<MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} />
+<MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney} />
 
 <div className="map-section">
   <div className="map-section-heading">
@@ -670,6 +671,7 @@ const handleTrafficChange = async (nextScenario) => {
           ...selectedResult.destination_node,
           name: destination,
         }}
+        metroJourney={metroJourney}
       />
       <div className="road-metrics">
         <div>

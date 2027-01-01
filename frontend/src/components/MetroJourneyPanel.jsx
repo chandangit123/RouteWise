@@ -104,8 +104,13 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
       {!loading && journey && (
         <>
           <div className="metro-summary">
-            <div><span>Estimated journey time</span><strong><Clock size={16} /> {formatDuration(journey.estimated_total_duration_seconds)}</strong></div>
+            <div><span>Estimated total time</span><strong><Clock size={16} /> {formatDuration(journey.estimated_total_duration_seconds)}</strong></div>
+            <div><span>Metro distance</span><strong>{formatDistance(journey.total_metro_distance_m)}</strong></div>
             <div><span>Line changes</span><strong>{journey.transfer_count}</strong></div>
+          </div>
+          <div className="metro-breakdown">
+            <span>Metro legs <strong>{journey.legs.filter((leg) => leg.mode === "metro").length}</strong></span>
+            <span>Transfer walks <strong>{journey.legs.filter((leg) => leg.mode === "walk").length}</strong></span>
           </div>
 
           <div className="metro-access-row">
@@ -123,7 +128,7 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
                 <div className="metro-leg-copy">
                   <strong>{leg.mode === "walk" ? "Station transfer" : leg.line}</strong>
                   <span>{leg.from.name} → {leg.to.name}</span>
-                  <small>{formatDuration(leg.duration_seconds)}</small>
+                  <small>{formatDuration(leg.duration_seconds)} · {formatDistance(leg.distance_m)}</small>
                 </div>
               </div>
             ))}
@@ -135,6 +140,7 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
             <strong>{formatDistance(journey.egress_walk_m)}</strong>
           </div>
 
+          <p className="metro-service-date">Service calendar checked for {journey.service_date}. Active service IDs: {(journey.active_service_ids || []).join(", ") || "not specified"}.</p>
           <p className="metro-disclaimer">{journey.data_quality?.warning || "Indicative estimate only. Confirm service details before travelling."}</p>
         </>
       )}

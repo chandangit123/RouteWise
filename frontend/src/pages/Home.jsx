@@ -10,29 +10,8 @@ import {
   updateTrafficScenario,
 } from "../services/api";
 
-const routeModes = [
-  { id: "fastest", title: "Fastest", detail: "Lowest estimated travel time", icon: Zap, accent: "lime" },
-  { id: "shortest", title: "Shortest", detail: "Least road distance", icon: Route, accent: "blue" },
-  { id: "cheapest", title: "Lowest cost", detail: "Lowest modelled road cost", icon: Wallet, accent: "amber" },
-];
-
 const format = (value, digits = 1) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: digits });
 const coord = (location, axis) => Number(axis === "lat" ? (location?.lat ?? location?.latitude) : (location?.lon ?? location?.longitude ?? location?.lng));
-
-function RouteOption({ mode, result, selected, onSelect }) {
-  const config = routeModes.find((item) => item.id === mode);
-  const Icon = config.icon;
-  if (!result?.found) return <div className="rw-route-option unavailable"><span>{config.title}</span><strong>Unavailable</strong><small>{result?.message || "No route returned by the road engine."}</small></div>;
-  return (
-    <button type="button" className={`rw-route-option ${selected ? "selected" : ""}`} onClick={onSelect}>
-      <div className="rw-option-top"><span className={`rw-option-icon ${config.accent}`}><Icon size={17}/></span><span>{config.title}</span>{selected && <b>SELECTED</b>}</div>
-      <strong className="rw-option-time">{format(result.estimated_time_hours * 60)} <small>min</small></strong>
-      <div className="rw-option-meta"><span>{format(result.total_distance_km)} km</span><span>₹{format(result.estimated_cost_inr, 0)} est.</span></div>
-      <div className="rw-option-track"><i style={{ width: selected ? "100%" : "62%" }}/></div>
-      <small>{config.detail}</small>
-    </button>
-  );
-}
 
 export default function Home() {
   const [sourceLocation, setSourceLocation] = useState(null);

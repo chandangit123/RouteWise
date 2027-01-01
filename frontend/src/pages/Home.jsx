@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownUp, ArrowRight, Activity, Clock3, Compass, Footprints,
-  Layers3, LocateFixed, MapPin, Menu, Navigation2, Route, ShieldCheck,
-  Sparkles, TrainFront, Wallet, X, Zap, ChevronDown, CircleDot,
+  Layers3, Menu, Route, ShieldCheck, TrainFront, Wallet, X, Zap,
 } from "lucide-react";
 import LocationSearch from "../components/LocationSearch";
 import MapView from "../components/MapView";
@@ -155,7 +154,7 @@ export default function Home() {
                 </svg>
                 <div className="rw-map-label origin"><span/> START POINT <b>Central Delhi</b></div>
                 <div className="rw-map-label destination"><span/> DESTINATION <b>Connected city</b></div>
-                <div className="rw-map-floating"><span><i/> ROUTE INTELLIGENCE</span><strong>Multiple ways<br/>to get there.</strong><small>Road + Metro · Indicative network view</small></div>
+                <div className="rw-map-floating"><span><i/> ROUTEWISE CONCEPT</span><strong>Multiple ways<br/>to get there.</strong><small>Illustrative network motif · Not live data</small></div>
               </div>
               <div className="rw-visual-bottom"><span><b>01</b> Road network</span><span><b>02</b> Metro connections</span><span><b>03</b> Journey options</span></div>
             </div>

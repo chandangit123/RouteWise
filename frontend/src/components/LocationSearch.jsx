@@ -7,6 +7,7 @@ import {
   X,
   CheckCircle2,
   AlertCircle,
+  LocateFixed,
 } from "lucide-react";
 
 import { searchPlaces } from "../services/api";
@@ -16,11 +17,13 @@ export default function LocationSearch({
   placeholder,
   selectedLocation,
   onSelect,
+  allowCurrentLocation = false,
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [locationLoading, setLocationLoading] = useState(false);
 
   async function handleSearch(event) {
     event?.preventDefault();
@@ -49,6 +52,40 @@ export default function LocationSearch({
     } finally {
       setLoading(false);
     }
+  }
+
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setError("Your browser does not support location access.");
+      return;
+    }
+
+    setLocationLoading(true);
+    setError("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        onSelect({
+          place_id: "device-location",
+          name: "Current location",
+          display_name: "Location provided by your device",
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+        });
+        setLocationLoading(false);
+        setQuery("");
+        setResults([]);
+      },
+      (positionError) => {
+        const messages = {
+          1: "Location permission was denied. Allow location access in your browser and try again.",
+          2: "Your current location could not be determined. Try searching for a place instead.",
+          3: "Location request timed out. Please try again.",
+        };
+        setError(messages[positionError.code] || "Unable to access your location.");
+        setLocationLoading(false);
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
   }
 
   function handleSelect(location) {
@@ -125,6 +162,18 @@ export default function LocationSearch({
               )}
             </button>
           </div>
+
+          {allowCurrentLocation && (
+            <button
+              type="button"
+              className="current-location-button"
+              onClick={useCurrentLocation}
+              disabled={locationLoading}
+            >
+              {locationLoading ? <Loader2 className="spin" size={15} /> : <LocateFixed size={15} />}
+              {locationLoading ? "Finding your location..." : "Use my current location"}
+            </button>
+          )}
 
           {error && (
             <div className="location-error">

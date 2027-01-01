@@ -50,6 +50,8 @@ TRAFFIC_SCENARIOS = {
 
 EARTH_RADIUS_KM = 6371.0088
 MAX_SNAP_DISTANCE_KM = 2.5
+# Bound route-aware snapping work: each candidate invokes a C++ shortest-path search.
+MAX_DESTINATION_CANDIDATES = 16
 
 class RealRoadRouter:
 
@@ -205,7 +207,7 @@ class RealRoadRouter:
 
         # Sort candidates by distance from the requested location.
         sorted_indices = valid_indices[
-            np.argsort(distances[valid_indices])
+            np.argsort(distances[valid_indices])[:MAX_DESTINATION_CANDIDATES]
         ]
 
         
@@ -254,7 +256,7 @@ class RealRoadRouter:
         selected_destination = None
         snap_strategy = "nearest"
 
-        # Check directed reachability once using shortest-path mode.
+        # Check directed reachability using a bounded set of nearest candidates.
         # Reachability is independent of the optimization objective.
         for index, candidate in enumerate(destination_candidates):
 

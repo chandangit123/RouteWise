@@ -1458,3 +1458,9 @@
  .metro-access-row > span { min-width:calc(100% - 35px); }
  .metro-access-row > strong { margin-left:26px; }
 }
+
+
+/* Combined road + metro map */
+.metro-route-legend-item { display:flex; align-items:center; gap:7px; color:#176b50 !important; }
+.metro-legend-line { background:#176b50; height:5px; border-top:1px dashed #fff; }
+.metro-panel-heading p { max-width:640px; }

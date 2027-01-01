@@ -117,7 +117,7 @@ class MultimodalRouter:
                 continue
             # Keep distinct physical stations/platforms; GTFS stop IDs remain
             # separate where they represent line-specific boarding platforms.
-            if station["stop_id"] in self.graph.nodes and station["stop_id"] not in {s["stop_id"] for s in selected}:
+            if ("metro:" + station["stop_id"]) in self.graph.nodes and station["stop_id"] not in {s["stop_id"] for s in selected}:
                 selected.append(station)
             if len(selected) >= MAX_STATION_CANDIDATES:
                 break

@@ -399,7 +399,7 @@ export default function MapView({
 
         <div>
           <span className="congestion-dot heavy"></span>
-          <span>Heavy (> 1.50x)</span>
+          <span>Heavy (&gt; 1.50x)</span>
         </div>
 
         <small>Simulated traffic · Not live traffic</small>

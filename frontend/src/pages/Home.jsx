@@ -458,6 +458,7 @@ const handleTrafficChange = async (nextScenario) => {
               <div>
                 <span className="section-kicker">YOUR JOURNEY</span>
                 <h2>Where do you want to go?</h2>
+                <p className="planner-hint">Search an address, landmark or station. You can also use your device location.</p>
               </div>
               <span className="engine-tag">
                 <Navigation size={14} />
@@ -472,6 +473,7 @@ const handleTrafficChange = async (nextScenario) => {
     label="FROM"
     placeholder="Search starting location..."
     selectedLocation={sourceLocation}
+    allowCurrentLocation
     onSelect={(location) => {
       setSourceLocation(location);
       setSource(location?.name || "");
@@ -544,9 +546,10 @@ const handleTrafficChange = async (nextScenario) => {
                 </p>
               </div>
               <span className="results-count">
-                3 optimization options
+                Road route comparison
               </span>
             </div>
+            <p className="routing-scope-note">These results compare road-network routes. Metro and bus itineraries will appear here once a verified transit dataset is connected.</p>
             <div className="traffic-control">
               <div className="traffic-control-info">
                 <strong>Traffic Conditions</strong>
@@ -732,7 +735,7 @@ const handleTrafficChange = async (nextScenario) => {
       </main>
 
       <footer className="footer">
-        <span>RouteWise © 2026</span>
+        <span>RouteWise © 2027</span>
         <span>Built with C++ · Dijkstra · FastAPI · React</span>
       </footer>
     </div>

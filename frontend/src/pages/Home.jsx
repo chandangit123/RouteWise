@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 // import { compareRoadRoutes } from "../services/api";
 import LocationSearch from "../components/LocationSearch";
+import MetroJourneyPanel from "../components/MetroJourneyPanel";
 
 import {
   compareRoadRoutes,
@@ -627,6 +628,8 @@ const handleTrafficChange = async (nextScenario) => {
             )}
 
             
+<MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} />
+
 <div className="map-section">
   <div className="map-section-heading">
     <div>

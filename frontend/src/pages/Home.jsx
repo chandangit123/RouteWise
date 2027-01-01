@@ -386,12 +386,13 @@ const handleTrafficChange = async (nextScenario) => {
 
         <nav className="nav-links">
           <a href="#planner">Plan a trip</a>
-          <a href="#results">Route comparison</a>
+          <a href="#results">Journeys</a>
+          <a href="#map">Live map</a>
         </nav>
 
         <div className="nav-status">
           <span className="status-dot" />
-          Travel engine online
+          Delhi NCR · Route planning
         </div>
       </header>
 
@@ -400,17 +401,16 @@ const handleTrafficChange = async (nextScenario) => {
           <div className="hero-content">
             <div className="eyebrow">
               <Sparkles size={15} />
-              SMART ROUTE OPTIMIZATION
+              INTELLIGENT CITY NAVIGATION
             </div>
 
             <h1>
-              Every journey has a
-              <span> smarter route.</span>
+              Move through the city.
+              <span>With a little more clarity.</span>
             </h1>
 
             <p>
-              Compare routes, optimize your travel and find the best way
-              to reach your destination.
+              Explore road and metro options, compare journey estimates and follow a clearer path from door to destination.
             </p>
           </div>
         </section>
@@ -420,7 +420,7 @@ const handleTrafficChange = async (nextScenario) => {
             <div className="section-heading">
               <div>
                 <span className="section-kicker">YOUR JOURNEY</span>
-                <h2>Where do you want to go?</h2>
+                <h2>Plan your next journey</h2>
                 <p className="planner-hint">Search an address, landmark or station. You can also use your device location.</p>
               </div>
               <span className="engine-tag">
@@ -482,7 +482,7 @@ const handleTrafficChange = async (nextScenario) => {
                   </>
                 ) : (
                   <>
-                    Find optimal routes
+                    Explore journeys
                     <ArrowRight size={18} />
                   </>
                 )}
@@ -503,20 +503,20 @@ const handleTrafficChange = async (nextScenario) => {
             <div className="results-heading">
               <div>
                 <span className="section-kicker">ROUTE ANALYSIS</span>
-                <h2>Choose your best route</h2>
+                <h2>Compare your travel options</h2>
                 <p>
                   {source} <ArrowRight size={14} /> {destination}
                 </p>
               </div>
               <span className="results-count">
-                Road route comparison
+                Road network options
               </span>
             </div>
-            <p className="routing-scope-note">Road routes are calculated by the C++ engine. The metro overlay uses static GTFS station and route-shape data with indicative, non-timetable travel times.</p>
+            <p className="routing-scope-note">Road options use the C++ road-network engine. Metro directions use the configured static GTFS feed; estimates are indicative and are not live timetable predictions.</p>
             <div className="traffic-control">
               <div className="traffic-control-info">
-                <strong>Traffic Conditions</strong>
-                <span>Simulated traffic · Not live traffic</span>
+                <strong>Road traffic scenario</strong>
+                <span>Scenario modelling · Not live traffic</span>
               </div>
 
               <select
@@ -631,11 +631,11 @@ const handleTrafficChange = async (nextScenario) => {
             
 <MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney} />
 
-<div className="map-section">
+<div className="map-section" id="map">
   <div className="map-section-heading">
     <div>
       <span className="section-kicker">GEOGRAPHIC VIEW</span>
-      <h3>Road and metro route map</h3>
+      <h3>Your journey, on the map</h3>
       <p>
         Compare the road network with the metro line, stations and interchange points for {source} to {destination}.
       </p>

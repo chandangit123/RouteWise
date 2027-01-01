@@ -22,7 +22,7 @@ road_router_lock = RLock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global road_router, metro_network
+    global road_router, metro_network, multimodal_router
 
     print("\nStarting RouteWise API...")
     print("Initializing real road network...")
@@ -38,9 +38,12 @@ async def lifespan(app: FastAPI):
     if METRO_GTFS_PATH.exists():
         try:
             metro_network = MetroNetwork(METRO_GTFS_PATH)
+            multimodal_router = MultimodalRouter(metro_network)
             print(f"Metro GTFS loaded: {metro_network.status()}")
+            print(f"Unified mobility graph ready: {len(multimodal_router.graph.nodes)} nodes")
         except (ValueError, OSError) as error:
             metro_network = None
+            multimodal_router = None
             print(f"Metro GTFS could not be loaded: {error}")
     else:
         print("Delhi Metro GTFS not configured; metro endpoints will report unavailable.")
@@ -50,6 +53,7 @@ async def lifespan(app: FastAPI):
     print("Shutting down RouteWise API...")
     road_router = None
     metro_network = None
+    multimodal_router = None
 
 # --------------------------------------------------
 # APPLICATION SETUP
@@ -660,16 +664,20 @@ def get_real_road_geometry(request: RoadRouteGeometryRequest):
 # --------------------------------------------------
 from pathlib import Path as _Path
 from .transit_router import MetroNetwork
+from .multimodal_router import MultimodalRouter
 
 TRANSIT_DATA_DIR = _Path(__file__).resolve().parents[2] / "data" / "transit"
 METRO_GTFS_PATH = TRANSIT_DATA_DIR / "delhi_metro_gtfs.zip"
 metro_network = None
+multimodal_router = None
 metro_network_lock = RLock()
 
 
 class TransitJourneyRequest(BaseModel):
     origin: LocationPoint
     destination: LocationPoint
+    strategy: Literal["fastest", "cheapest", "fewest_transfers", "balanced"] = "fastest"
+    alternatives: int = Field(default=3, ge=1, le=5)
 
 
 @app.get("/api/transit/metro/status")
@@ -710,10 +718,14 @@ def plan_metro_journey(request: TransitJourneyRequest):
             detail="Delhi Metro GTFS data is not configured. Metro routing is unavailable until a validated feed is supplied.",
         )
     try:
+        if multimodal_router is None:
+            raise HTTPException(status_code=503, detail="Unified multimodal graph is not initialized.")
         with metro_network_lock:
-            return metro_network.plan(
+            return multimodal_router.plan(
                 request.origin.model_dump(),
                 request.destination.model_dump(),
+                strategy=request.strategy,
+                alternatives=request.alternatives,
             )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))

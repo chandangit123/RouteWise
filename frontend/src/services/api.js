@@ -155,3 +155,22 @@ export const planMetroJourney = async (origin, destination, options = {}) => {
 };
 
 export default api;
+
+export const planJourneys = async (origin, destination, options = {}) => {
+  const response = await api.post("/api/journeys/plan", {
+    origin: {
+      name: origin.name,
+      latitude: Number(origin.latitude ?? origin.lat),
+      longitude: Number(origin.longitude ?? origin.lon ?? origin.lng),
+    },
+    destination: {
+      name: destination.name,
+      latitude: Number(destination.latitude ?? destination.lat),
+      longitude: Number(destination.longitude ?? destination.lon ?? destination.lng),
+    },
+    preference: options.preference || "fastest",
+    permitted_modes: options.permittedModes || ["car", "metro"],
+    alternatives: options.alternatives || 8,
+  });
+  return response.data;
+};

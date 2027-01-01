@@ -635,9 +635,9 @@ const handleTrafficChange = async (nextScenario) => {
   <div className="map-section-heading">
     <div>
       <span className="section-kicker">GEOGRAPHIC VIEW</span>
-      <h3>Your journey on the map</h3>
+      <h3>Road and metro route map</h3>
       <p>
-        Road-level visualization of {source} to {destination}.
+        Compare the road network with the metro line, stations and interchange points for {source} to {destination}.
       </p>
     </div>
   </div>

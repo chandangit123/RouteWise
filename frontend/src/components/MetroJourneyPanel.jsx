@@ -13,7 +13,7 @@ function formatDistance(meters) {
   return value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${Math.round(value)} m`;
 }
 
-export default function MetroJourneyPanel({ origin, destination }) {
+export default function MetroJourneyPanel({ origin, destination, onJourneyChange }) {
   const [status, setStatus] = useState(null);
   const [journey, setJourney] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,6 +26,7 @@ export default function MetroJourneyPanel({ origin, destination }) {
       setLoading(true);
       setError("");
       setJourney(null);
+      onJourneyChange?.(null);
 
       try {
         const networkStatus = await getMetroStatus();
@@ -43,7 +44,10 @@ export default function MetroJourneyPanel({ origin, destination }) {
         }
 
         const result = await planMetroJourney(origin, destination);
-        if (!cancelled) setJourney(result);
+        if (!cancelled) {
+          setJourney(result);
+          onJourneyChange?.(result);
+        }
       } catch (requestError) {
         if (!cancelled) {
           setError(
@@ -60,7 +64,7 @@ export default function MetroJourneyPanel({ origin, destination }) {
     return () => {
       cancelled = true;
     };
-  }, [origin, destination]);
+  }, [origin, destination, onJourneyChange]);
 
   return (
     <section className="metro-panel" aria-labelledby="metro-panel-title">

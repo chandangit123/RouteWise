@@ -165,7 +165,6 @@ export default function Home() {
     setDestination(previousSource?.name || "");
 
     setResults(null);
-    setRouteGeometries({});
     setError("");
   }
 
@@ -238,7 +237,6 @@ export default function Home() {
     setLoading(true);
     setError("");
     setResults(null);
-    setGeometry(null);
     setGeometryError("");
 
     try {
@@ -332,8 +330,6 @@ const handleTrafficChange = async (nextScenario) => {
     async function loadAllRouteGeometries() {
       setGeometryLoading(true);
       setGeometryError("");
-      setGeometry(null);
-      setRouteGeometries({});
 
       try {
         const availableRoutes = Object.entries(results).filter(

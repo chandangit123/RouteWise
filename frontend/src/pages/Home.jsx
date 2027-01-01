@@ -80,20 +80,6 @@ export default function Home() {
     } finally { setLoading(false); }
   }
 
-  useEffect(() => {
-    if (!results) return undefined;
-    let cancelled = false;
-    async function loadGeometry() {
-      setGeometryLoading(true);
-      const entries = Object.entries(results).filter(([, item]) => item?.found && item.path?.length >= 2);
-      const settled = await Promise.allSettled(entries.map(async ([mode, item]) => [mode, await getRoadRouteGeometry(item.path, mode)]));
-      if (!cancelled) setRouteGeometries(Object.fromEntries(settled.filter((item) => item.status === "fulfilled").map((item) => item.value)));
-      if (!cancelled) setGeometryLoading(false);
-    }
-    loadGeometry();
-    return () => { cancelled = true; };
-  }, [results]);
-
   async function changeTraffic(value) {
     setTrafficLoading(true);
     try {
@@ -192,12 +178,20 @@ export default function Home() {
           </div>
         </section>
 
-        {results && <section className="rw-results" id="results">
-          <div className="rw-section-head compact"><div><span className="rw-kicker">03 / ROUTE COMPARISON</span><h2>Choose your <em>way through.</em></h2></div><p>{source} <ArrowRight size={13}/> {destination}</p></div>
-          <div className="rw-result-grid">{routeModes.map((item) => <RouteOption key={item.id} mode={item.id} result={results[item.id]} selected={selectedMode === item.id} onSelect={() => setSelectedMode(item.id)}/>)}</div>
+        {journeyPlan && <section className="rw-results" id="results">
+          <div className="rw-section-head compact"><div><span className="rw-kicker">03 / UNIFIED JOURNEY OPTIONS</span><h2>Choose your <em>way through.</em></h2></div><p>{source} <ArrowRight size={13}/> {destination}</p></div>
+          <div className="rw-result-grid">{journeyPlan.alternatives.map((item) => <button key={item.id} type="button" className={`rw-route-option ${selectedJourney?.id === item.id ? "selected" : ""}`} onClick={() => setSelectedJourneyId(item.id)}>
+            <div className="rw-option-top"><span className={`rw-option-icon ${item.mode === "metro" ? "blue" : "lime"}`}>{item.mode === "metro" ? <TrainFront size={17}/> : <Route size={17}/>}</span><span>{item.label}</span>{selectedJourney?.id === item.id && <b>SELECTED</b>}</div>
+            <strong className="rw-option-time">{formatDuration(item.estimated_duration_seconds)}</strong>
+            <div className="rw-option-meta"><span>{formatDistance(item.total_distance_m)}</span><span>{item.mode === "metro" ? "Fare unavailable" : "Modelled road cost"}</span></div>
+            <small>{item.transfer_count} transfers · {formatDistance(item.walking_distance_m)} walking</small>
+          </button>)}</div>
+          <div className="rw-selected-route"><div className="rw-selected-head"><div><span className="rw-kicker">JOURNEY BREAKDOWN</span><h3>{selectedJourney?.label || "Selected journey"} <span>· {journeyPlan.preference} preference</span></h3></div><span className="rw-route-status"><i/> INDICATIVE</span></div>
+            <div className="rw-metric-row"><div><span>TOTAL DISTANCE</span><strong>{formatDistance(selectedJourney?.total_distance_m)}</strong></div><div><span>ESTIMATED TIME</span><strong>{formatDuration(selectedJourney?.estimated_duration_seconds)}</strong></div><div><span>WALKING</span><strong>{formatDistance(selectedJourney?.walking_distance_m)}</strong></div><div><span>TRANSFERS</span><strong>{selectedJourney?.transfer_count ?? 0}</strong></div></div>
+            <div className="rw-journey-legs">{(selectedJourney?.legs || []).map((leg, index) => <article key={`${selectedJourney.id}-${index}`}><span className={`rw-leg-icon ${leg.mode}`}>{leg.mode === "metro" ? <TrainFront size={16}/> : leg.mode === "walk" ? <Footprints size={16}/> : <Route size={16}/>}</span><div><strong>{leg.mode.toUpperCase()} · {leg.start?.name} → {leg.end?.name}</strong><small>{formatDuration(leg.duration_seconds)} · {formatDistance(leg.distance_m)}</small><p>{leg.instructions?.[0]}</p></div></article>)}</div>
+            <p className="rw-journey-warning">{(journeyPlan.warnings || []).join(" ")}</p>
+          </div>
           <div className="rw-traffic-row"><div><Activity size={17}/><span><strong>Road scenario modelling</strong><small>Simulated conditions · Not live traffic</small></span></div><select value={trafficScenario} onChange={(event) => changeTraffic(event.target.value)} disabled={trafficLoading}><option value="normal">Normal</option><option value="moderate">Moderate</option><option value="heavy">Heavy</option></select>{trafficLoading && <small>Updating…</small>}</div>
-          {selectedResult?.found && <div className="rw-selected-route"><div className="rw-selected-head"><div><span className="rw-kicker">SELECTED ROAD ROUTE</span><h3>{selectedMode} route <span>· C++ Dijkstra engine</span></h3></div><span className="rw-route-status"><i/> CALCULATED</span></div><div className="rw-metric-row"><div><span>DISTANCE</span><strong>{format(selectedResult.total_distance_km)} <small>km</small></strong></div><div><span>ESTIMATED TIME</span><strong>{format(selectedResult.estimated_time_hours * 60)} <small>min</small></strong></div><div><span>MODELLED COST</span><strong>₹{format(selectedResult.estimated_cost_inr, 0)}</strong></div><div><span>ROAD NODES</span><strong>{format(selectedResult.number_of_road_nodes, 0)}</strong></div></div></div>}
-          <MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney}/>
         </section>}
 
         <section className="rw-network-section" id="network"><div className="rw-network-title"><div><span className="rw-kicker">04 / NETWORK INTELLIGENCE</span><h2>Clarity over<br/><em>assumptions.</em></h2></div><p>We show what the data supports — and make the gaps visible.</p></div><div className="rw-network-grid"><article><span className="rw-network-icon"><Route size={18}/></span><small>ROAD ROUTING</small><strong>C++ Dijkstra</strong><p>OpenStreetMap-derived road graph and route comparison.</p><b><i/> ENGINE INTEGRATED</b></article><article><span className="rw-network-icon"><TrainFront size={18}/></span><small>METRO NETWORK</small><strong>GTFS topology</strong><p>Configured feed supports station connectivity and indicative line paths.</p><b><i/> STATIC FEED</b></article><article><span className="rw-network-icon"><Footprints size={18}/></span><small>WALKING ACCESS</small><strong>Estimate only</strong><p>First and last-mile distances are not pedestrian-routed paths.</p><b className="muted"><i/> NOT ROUTED</b></article><article><span className="rw-network-icon"><Clock3 size={18}/></span><small>TIMETABLES</small><strong>Not connected</strong><p>Metro durations are distance-derived, not scheduled departures.</p><b className="muted"><i/> NO LIVE TIMES</b></article></div></section>

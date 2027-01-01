@@ -120,7 +120,6 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const [geometry, setGeometry] = useState(null);
   const [geometryLoading, setGeometryLoading] = useState(false);
   const [geometryError, setGeometryError] = useState("");
   const [routeGeometries, setRouteGeometries] = useState({});
@@ -166,7 +165,7 @@ export default function Home() {
     setDestination(previousSource?.name || "");
 
     setResults(null);
-    setGeometry(null);
+    setRouteGeometries({});
     setError("");
   }
 
@@ -317,31 +316,6 @@ const handleTrafficChange = async (nextScenario) => {
 };
 
 
-  const testRealRoadAPI = async () => {
-  try {
-    const source = {
-      name: "Connaught Place",
-      lat: 28.6315,
-      lon: 77.2167,
-    };
-
-    const destination = {
-      name: "India Gate",
-      lat: 28.6129,
-      lon: 77.2295,
-    };
-
-    const result = await compareRoadRoutes(source, destination);
-
-    console.log("Real road routing response:", result);
-  } catch (error) {
-    console.error(
-      "Real road API error:",
-      error.response?.data || error.message
-    );
-  }
-};
-  
   const selectedResult = results?.[selectedMode];
 
   // Fetch road geometry whenever the selected route changes
@@ -350,8 +324,6 @@ const handleTrafficChange = async (nextScenario) => {
   // Fetch geometry for all available routes whenever comparison results change
   useEffect(() => {
     if (!results) {
-      setRouteGeometries({});
-      setGeometry(null);
       return;
     }
 
@@ -379,7 +351,6 @@ const handleTrafficChange = async (nextScenario) => {
           const geometryMap = Object.fromEntries(geometryEntries);
 
           setRouteGeometries(geometryMap);
-          setGeometry(geometryMap[selectedMode] || null);
         }
       } catch (err) {
         if (!cancelled) {
@@ -402,13 +373,7 @@ const handleTrafficChange = async (nextScenario) => {
     };
   }, [results]);
 
-  // Update displayed geometry when the selected optimization mode changes
-  useEffect(() => {
-    if (routeGeometries[selectedMode]) {
-      setGeometry(routeGeometries[selectedMode]);
-    }
-  }, [selectedMode, routeGeometries]);
-
+  const geometry = routeGeometries[selectedMode] || null;
 
   return (
     <div className="app-shell">

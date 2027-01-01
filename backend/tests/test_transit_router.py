@@ -16,6 +16,7 @@ class MetroNetworkTests(unittest.TestCase):
             "trips.txt": [["route_id", "service_id", "trip_id", "shape_id"], ["R1", "WK", "T1", "S1"]],
             "stop_times.txt": [["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence"], ["T1", "08:00:00", "08:00:00", "A", "1"], ["T1", "08:04:00", "08:04:00", "B", "2"], ["T1", "08:08:00", "08:08:00", "C", "3"]],
             "shapes.txt": [["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"], ["S1", "28.6000", "77.2000", "1"], ["S1", "28.6100", "77.2100", "2"], ["S1", "28.6200", "77.2200", "3"]],
+            "calendar_dates.txt": [["service_id", "date", "exception_type"], ["WK", "20270102", "2"], ["SPECIAL", "20270102", "1"]],
             "calendar.txt": [["service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "start_date", "end_date"], ["WK", "1", "1", "1", "1", "1", "1", "1", "20200101", "20991231"]],
         }
         with zipfile.ZipFile(path, "w") as archive:
@@ -32,6 +33,9 @@ class MetroNetworkTests(unittest.TestCase):
             self.assertEqual(network.status()["stations"], 3)
             self.assertEqual(network.status()["shapes"], 1)
             self.assertTrue(network.status()["service_calendar"]["covers_today"])
+            from datetime import date
+            self.assertNotIn("WK", network._active_service_ids(date(2027, 1, 2)))
+            self.assertIn("SPECIAL", network._active_service_ids(date(2027, 1, 2)))
             result = network.plan({"latitude": 28.6001, "longitude": 77.2001}, {"latitude": 28.6199, "longitude": 77.2199})
             self.assertEqual(result["status"], "indicative")
             self.assertEqual(len(result["legs"]), 2)

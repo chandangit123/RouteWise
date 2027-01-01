@@ -94,7 +94,7 @@ button{cursor:pointer}
 .rw-map-empty>span{margin-top:17px;color:var(--rw-lime);font:9px var(--rw-mono);letter-spacing:1.5px}
 .rw-map-empty strong{margin-top:12px;text-align:center;color:#eef5ed;font:700 25px/1.2 Manrope;letter-spacing:-.7px}
 .rw-map-empty small{margin-top:10px;color:#8c998e;font-size:10px}
-.rw-map-loading{position:absolute;z-index:1000;top:15px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid #718d65;border-radius:7px;background:#111aee;color:#d9e9d7;font-size:10px}
+.rw-map-loading{position:absolute;z-index:1000;top:15px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid #718d65;border-radius:7px;background:rgba(17,26,20,.96);color:#d9e9d7;font-size:10px}
 .rw-map-frame-foot{min-height:48px;display:flex;align-items:center;gap:23px;flex-wrap:wrap;padding:10px 17px;border-top:1px solid var(--rw-border);color:#a1afa2;font:8px var(--rw-mono);letter-spacing:.6px}
 .rw-map-frame-foot>span{display:flex;align-items:center;gap:8px}
 .rw-legend-road,.rw-legend-metro,.rw-legend-walk{width:19px;height:3px;border-radius:5px;background:#a4aeb0}.rw-legend-metro{background:var(--rw-lime)}.rw-legend-walk{height:0;border-top:2px dashed #9aabb0;background:none}

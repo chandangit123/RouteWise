@@ -55,7 +55,14 @@ class MetroNetwork:
         self.service_periods: list[dict[str, Any]] = []
         self.service_exceptions: dict[date, dict[str, int]] = defaultdict(dict)
         self.trip_service_ids: set[str] = set()
+        self._station_coordinates: list[tuple[str, float, float, dict[str, Any]]] = []
         self._load()
+        self._station_coordinates = [
+            (stop_id, math.radians(stop["latitude"]), math.radians(stop["longitude"]), stop)
+            for stop_id, stop in self.stops.items()
+            if stop["location_type"] in ("0", "")
+        ]
+        self._station_cos_latitudes = [math.cos(item[1]) for item in self._station_coordinates]
 
     def _load(self) -> None:
         if not self.feed_path.exists():
@@ -295,15 +302,19 @@ class MetroNetwork:
         }
 
     def nearby_stations(self, latitude: float, longitude: float, limit: int = 5) -> list[dict[str, Any]]:
-        origin = {"latitude": latitude, "longitude": longitude}
-        ranked = []
-        for stop in self.stops.values():
-            if stop["location_type"] not in ("0", ""):
-                continue
-            distance = _distance_m(origin, stop)
-            ranked.append((distance, stop))
-        ranked.sort(key=lambda item: item[0])
-        return [{**stop, "distance_m": round(distance)} for distance, stop in ranked[:limit]]
+        """Return nearest platforms with a cached coordinate index."""
+        if not self._station_coordinates or limit <= 0:
+            return []
+        lat1, lon1 = math.radians(latitude), math.radians(longitude)
+        cos_lat1 = math.cos(lat1)
+        distances = []
+        for index, (_, lat2, lon2, stop) in enumerate(self._station_coordinates):
+            dlat, dlon = lat2 - lat1, lon2 - lon1
+            haversine = math.sin(dlat / 2) ** 2 + cos_lat1 * self._station_cos_latitudes[index] * math.sin(dlon / 2) ** 2
+            distance = 2 * EARTH_RADIUS_M * math.asin(math.sqrt(min(1.0, haversine)))
+            distances.append((distance, stop))
+        distances.sort(key=lambda item: item[0])
+        return [{**stop, "distance_m": round(distance)} for distance, stop in distances[:limit]]
 
     def plan(self, origin: dict[str, Any], destination: dict[str, Any]) -> dict[str, Any]:
         import heapq

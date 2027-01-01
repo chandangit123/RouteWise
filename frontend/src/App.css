@@ -1615,3 +1615,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   html { scroll-behavior:auto; }
   *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; }
 }
+
+
+.metro-leg-summary { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 13px; }
+.mode-chip { display:inline-flex; align-items:center; max-width:100%; padding:7px 10px; border-radius:999px; font-size:10px; font-weight:700; }
+.mode-chip.metro { color:#245c40; background:#eaf3eb; }
+.mode-chip.walk { color:#66736a; background:#f0f2ee; }
+.location-result { transition:background .18s ease, padding-left .18s ease; }
+.location-result:hover { padding-left:19px; }
+.location-search-form:focus-within { box-shadow:0 0 0 4px rgba(47,113,77,.09); }
+.selected-location { transition:border-color .2s ease, background .2s ease; }
+.route-card .selected-label { border-radius:999px; }
+.route-card:focus-visible { outline:3px solid #79a889; outline-offset:3px; }
+.map-section-heading { display:flex; justify-content:space-between; gap:20px; align-items:flex-start; }
+.map-section-heading p { line-height:1.7; }
+.metro-panel { scroll-margin-top:90px; }
+@media(max-width:600px) {
+  .metro-leg-summary { gap:6px; }
+  .mode-chip { font-size:9px; padding:6px 8px; }
+  .map-section-heading { display:block; }
+}

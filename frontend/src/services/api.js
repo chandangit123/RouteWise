@@ -124,13 +124,13 @@ export const planMetroJourney = async (origin, destination) => {
   const response = await api.post("/api/transit/metro/plan", {
     origin: {
       name: origin.name,
-      latitude: Number(origin.latitude),
-      longitude: Number(origin.longitude),
+      latitude: Number(origin.latitude ?? origin.lat),
+      longitude: Number(origin.longitude ?? origin.lon ?? origin.lng),
     },
     destination: {
       name: destination.name,
-      latitude: Number(destination.latitude),
-      longitude: Number(destination.longitude),
+      latitude: Number(destination.latitude ?? destination.lat),
+      longitude: Number(destination.longitude ?? destination.lon ?? destination.lng),
     },
   });
   return response.data;

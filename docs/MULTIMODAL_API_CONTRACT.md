@@ -1,112 +1,64 @@
-# RouteWise Multimodal Journey API Contract
+# RouteWise multimodal journey API contract
 
-This document defines the target contract for the multimodal journey planner. It is not a claim that transit routing is already implemented.
+## Current implemented endpoint
 
-## POST /api/journeys/plan
+`POST /api/transit/metro/plan` accepts the existing origin/destination coordinates and optional strategy controls. Existing road endpoints (`/api/road-routes/calculate`, `/api/road-routes/compare`, and `/api/road-routes/geometry`) remain unchanged.
 
 ### Request
 
 ```json
 {
   "origin": {"name": "Connaught Place", "latitude": 28.6315, "longitude": 77.2167},
-  "destination": {"name": "Cyber Hub", "latitude": 28.4946, "longitude": 77.0888},
-  "departure_time": "2027-01-01T20:30:00+05:30",
-  "objectives": ["fastest", "cheapest", "least_walking"],
-  "preferences": {
-    "max_walking_km": 2.0,
-    "max_transfers": 3,
-    "accessible_only": false,
-    "modes": ["walk", "metro", "bus", "auto", "taxi"]
-  }
+  "destination": {"name": "Karol Bagh", "latitude": 28.6514, "longitude": 77.1907},
+  "strategy": "fastest",
+  "alternatives": 4
 }
 ```
 
-### Response
+Strategies:
+- `fastest`: minimum estimated elapsed duration.
+- `fewest_transfers`: lexicographically minimize transfer count, then duration.
+- `balanced`: generalized-time objective using a 1.2 walking-time multiplier and a 240-second interchange penalty.
+- `cheapest`: reserved but rejected with HTTP 422 until verified fare data exists.
 
-```json
-{
-  "journey_id": "opaque-id",
-  "status": "partial",
-  "recommended_route_id": "route-fastest",
-  "alternatives": [
-    {
-      "route_id": "route-fastest",
-      "objective": "fastest",
-      "label": "Fastest",
-      "summary": {
-        "duration_seconds": 3300,
-        "distance_meters": 12500,
-        "fare_inr": {"amount": 85, "is_estimate": true},
-        "walking_meters": 650,
-        "transfer_count": 1
-      },
-      "legs": [
-        {
-          "leg_id": "leg-1",
-          "mode": "walk",
-          "from": {"name": "Origin", "latitude": 0, "longitude": 0},
-          "to": {"name": "Metro station", "latitude": 0, "longitude": 0},
-          "duration_seconds": 420,
-          "distance_meters": 480,
-          "fare_inr": {"amount": 0, "is_estimate": false},
-          "instructions": ["Walk to the station entrance"],
-          "geometry": [],
-          "provider": "configured-provider",
-          "confidence": "high"
-        }
-      ],
-      "warnings": []
-    }
-  ],
-  "data_sources": [
-    {"name": "OpenStreetMap", "kind": "road_network", "freshness": "dataset timestamp"}
-  ],
-  "limitations": ["Transit provider not configured"]
-}
-```
+`alternatives` is bounded to 1–5.
 
-The example coordinates and values above are schema illustrations only, not a real itinerary.
+### Response shape
 
-## Leg modes
+The response includes:
+- `status`, `service_date`, `active_service_ids`, `strategy`
+- `alternatives[]`: distinct candidate station-pair itineraries
+- `recommended_alternative_id`
+- `candidate_counts`: candidate counts and evaluated pair count
+- `capabilities`: pedestrian network, verified fares, timetable and live-departure flags
+- `data_quality`: explicit provenance and limitations
 
-Allowed values: `walk`, `metro`, `bus`, `auto`, `taxi`, `car`, `rail`, `unknown`.
+Each alternative includes origin/destination station, access/egress distance and estimated time, total duration, metro distance, transfer-walk distance, transfer count, walking distance, legs, candidate pair and optimization explanation.
 
-Transit-specific optional fields:
-- `line_id`, `line_name`, `route_short_name`
-- `board_stop`, `alight_stop`, `stop_count`
-- `headsign`, `departure_time`, `arrival_time`
-- `platform`, `station_exit` (only if source data supplies them)
-- `transfer_walk_meters`
+Each leg contains mode, from/to GTFS stops, line, route ID, colour, agency, shape ID, geometry, distance, duration, transfer flag and geometry quality.
 
-## Status and trust semantics
+### Trust semantics
 
-- `complete`: all legs were planned using configured sources.
-- `partial`: one or more legs are estimates or a provider is unavailable.
-- `unavailable`: no safe, supported route can be returned.
-- `simulated`: traffic multiplier is a simulation, not a live feed.
-- `is_estimate`: fare is not confirmed by an authoritative fare source.
-- Missing data must be null/omitted, never guessed.
-- The API returns provider/source metadata and warnings with each route.
+- Access and egress currently use straight-line distance divided by a walking-speed assumption. They are not pedestrian routes.
+- GTFS transfer edges use `transfers.txt` when available. Geometry is a station-coordinate connector, not a verified indoor path.
+- Metro travel time is distance-based, not a published timetable prediction.
+- No live departure/disruption data or verified fare source is configured.
+- Cheapest is rejected rather than assigning invented prices.
+- Road traffic scenarios remain simulated and apply to the road engine only.
+- No station entrance, sidewalk, crossing or step-free accessibility claim is made.
 
-## Optimization semantics
+## Unified graph architecture
 
-- Fastest minimizes elapsed seconds, including transfer and waiting penalties.
-- Cheapest minimizes estimated fare in INR; unknown fares cannot silently become zero.
-- Shortest minimizes total metres across all leg types.
-- Least walking minimizes walking metres, subject to configured journey time and transfer constraints.
-- Fewest transfers minimizes interchange count.
-- Balanced uses normalized weighted factors and returns its scoring explanation.
+`backend/app/multimodal_router.py` defines `MobilityNode`, `MobilityEdge`, `MobilityGraph` and `MultimodalRouter`. It currently adapts GTFS metro platforms, line edges and explicit interchange edges into a mode-neutral graph. The C++ road engine remains the source of road routing and its existing API is preserved. A pedestrian graph provider is an extension point, not yet a configured data source.
+
+## Future timetable contract
+
+A schedule-aware provider must validate GTFS service dates, calendar exceptions, timezone, stop-time completeness, frequencies and transfer feasibility before emitting scheduled departures/arrivals. The current response deliberately reports `schedule_used: false`.
 
 ## Error responses
 
-Use standard FastAPI HTTP errors with actionable detail:
-- 400 invalid coordinates/preferences
-- 404 no supported journey
-- 422 invalid request schema
-- 429 provider rate limit
-- 502 upstream provider unavailable
-- 503 network/provider not configured
+- 422: invalid strategy, unavailable fare objective, no active service or no connected candidate pair.
+- 503: metro feed or unified router not configured.
+- 422/400 request validation: invalid coordinate fields or alternative count.
 
-## Road API compatibility
-
-Existing `/api/road-routes/*` endpoints remain available while the journey planner is introduced. Road results must retain their current response fields until the frontend migration is complete.
+Never infer missing data. Return explicit unavailable capabilities and source-quality warnings.

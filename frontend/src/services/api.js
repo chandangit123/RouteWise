@@ -136,7 +136,7 @@ export const getNearbyMetroStations = async (latitude, longitude, limit = 5) => 
   return response.data;
 };
 
-export const planMetroJourney = async (origin, destination) => {
+export const planMetroJourney = async (origin, destination, options = {}) => {
   const response = await api.post("/api/transit/metro/plan", {
     origin: {
       name: origin.name,
@@ -148,6 +148,8 @@ export const planMetroJourney = async (origin, destination) => {
       latitude: Number(destination.latitude ?? destination.lat),
       longitude: Number(destination.longitude ?? destination.lon ?? destination.lng),
     },
+    strategy: options.strategy || "fastest",
+    alternatives: options.alternatives || 3,
   });
   return response.data;
 };

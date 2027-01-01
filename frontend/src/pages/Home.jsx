@@ -21,6 +21,7 @@ import {
   compareRoadRoutes,
   getRoadRouteGeometry,
   updateTrafficScenario,
+  getApiErrorMessage,
 } from "../services/api";
 const modes = [
   {
@@ -252,10 +253,7 @@ export default function Home() {
 
       setSelectedMode(preferred || "shortest");
     } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-        "Could not calculate routes. Please try again."
-      );
+      setError(getApiErrorMessage(err, "Could not calculate routes. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -338,7 +336,7 @@ const handleTrafficChange = async (nextScenario) => {
           ([, result]) => result?.found && result.path?.length >= 2
         );
 
-        const geometryEntries = await Promise.all(
+        const geometryResults = await Promise.allSettled(
           availableRoutes.map(async ([mode, result]) => {
             const data = await getRoadRouteGeometry(result.path, mode);
             return [mode, data];
@@ -346,16 +344,22 @@ const handleTrafficChange = async (nextScenario) => {
         );
 
         if (!cancelled) {
-          const geometryMap = Object.fromEntries(geometryEntries);
-
+          const geometryMap = Object.fromEntries(
+            geometryResults
+              .filter((item) => item.status === "fulfilled")
+              .map((item) => item.value)
+          );
           setRouteGeometries(geometryMap);
+
+          if (Object.keys(geometryMap).length === 0 && availableRoutes.length > 0) {
+            setGeometryError("Routes were calculated, but map geometry could not be loaded.");
+          } else if (geometryResults.some((item) => item.status === "rejected")) {
+            setGeometryError("Some alternative route shapes could not be loaded. Available routes are still shown.");
+          }
         }
       } catch (err) {
         if (!cancelled) {
-          setGeometryError(
-            err.response?.data?.detail ||
-              "Unable to load route comparison geometry."
-          );
+          setGeometryError(getApiErrorMessage(err, "Unable to load route comparison geometry."));
         }
       } finally {
         if (!cancelled) {
@@ -657,7 +661,7 @@ const handleTrafficChange = async (nextScenario) => {
     </div>
   )}
 
-  {!geometryLoading && !geometryError && geometry && (
+  {!geometryLoading && geometry && selectedResult?.found && (
     <>
       <MapView
         geometry={geometry.geometry}

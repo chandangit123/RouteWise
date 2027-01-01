@@ -641,3 +641,82 @@ def get_real_road_geometry(request: RoadRouteGeometryRequest):
 
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+# --------------------------------------------------
+# GTFS-BASED METRO NETWORK (INDICATIVE, NOT LIVE)
+# --------------------------------------------------
+from pathlib import Path as _Path
+from .transit_router import MetroNetwork
+
+TRANSIT_DATA_DIR = _Path(__file__).resolve().parents[2] / "data" / "transit"
+METRO_GTFS_PATH = TRANSIT_DATA_DIR / "delhi_metro_gtfs.zip"
+metro_network = None
+metro_network_lock = RLock()
+
+
+class TransitJourneyRequest(BaseModel):
+    origin: LocationPoint
+    destination: LocationPoint
+
+
+@app.on_event("startup")
+def load_optional_metro_feed():
+    """Load a locally supplied GTFS archive; never download or invent a feed."""
+    global metro_network
+    if not METRO_GTFS_PATH.exists():
+        print("Delhi Metro GTFS not configured; metro endpoints will report unavailable.")
+        return
+    try:
+        metro_network = MetroNetwork(METRO_GTFS_PATH)
+        print(f"Metro GTFS loaded: {metro_network.status()}")
+    except (ValueError, OSError) as error:
+        metro_network = None
+        print(f"Metro GTFS could not be loaded: {error}")
+
+
+@app.get("/api/transit/metro/status")
+def metro_status():
+    if metro_network is None:
+        return {
+            "status": "not_configured",
+            "message": "Add a validated Delhi Metro GTFS ZIP at data/transit/delhi_metro_gtfs.zip.",
+            "live_departures": False,
+            "fare_available": False,
+        }
+    return metro_network.status()
+
+
+@app.get("/api/transit/metro/stations/nearby")
+def nearby_metro_stations(
+    latitude: float = Query(..., ge=-90, le=90),
+    longitude: float = Query(..., ge=-180, le=180),
+    limit: int = Query(5, ge=1, le=20),
+):
+    if metro_network is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Delhi Metro GTFS data is not configured. Add a validated feed first.",
+        )
+    return {
+        "stations": metro_network.nearby_stations(latitude, longitude, limit),
+        "source": "configured static GTFS feed",
+        "live_status": False,
+    }
+
+
+@app.post("/api/transit/metro/plan")
+def plan_metro_journey(request: TransitJourneyRequest):
+    if metro_network is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Delhi Metro GTFS data is not configured. Metro routing is unavailable until a validated feed is supplied.",
+        )
+    try:
+        with metro_network_lock:
+            return metro_network.plan(
+                request.origin.model_dump(),
+                request.destination.model_dump(),
+            )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))

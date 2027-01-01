@@ -15,11 +15,13 @@ import {
 } from "lucide-react";
 // import { compareRoadRoutes } from "../services/api";
 import LocationSearch from "../components/LocationSearch";
+import MetroJourneyPanel from "../components/MetroJourneyPanel";
 
 import {
   compareRoadRoutes,
   getRoadRouteGeometry,
   updateTrafficScenario,
+  getApiErrorMessage,
 } from "../services/api";
 const modes = [
   {
@@ -123,6 +125,7 @@ export default function Home() {
   const [geometryLoading, setGeometryLoading] = useState(false);
   const [geometryError, setGeometryError] = useState("");
   const [routeGeometries, setRouteGeometries] = useState({});
+  const [metroJourney, setMetroJourney] = useState(null);
 
   // Traffic scenario states
   const [trafficScenario, setTrafficScenario] = useState("normal");
@@ -250,10 +253,7 @@ export default function Home() {
 
       setSelectedMode(preferred || "shortest");
     } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-        "Could not calculate routes. Please try again."
-      );
+      setError(getApiErrorMessage(err, "Could not calculate routes. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -336,7 +336,7 @@ const handleTrafficChange = async (nextScenario) => {
           ([, result]) => result?.found && result.path?.length >= 2
         );
 
-        const geometryEntries = await Promise.all(
+        const geometryResults = await Promise.allSettled(
           availableRoutes.map(async ([mode, result]) => {
             const data = await getRoadRouteGeometry(result.path, mode);
             return [mode, data];
@@ -344,16 +344,22 @@ const handleTrafficChange = async (nextScenario) => {
         );
 
         if (!cancelled) {
-          const geometryMap = Object.fromEntries(geometryEntries);
-
+          const geometryMap = Object.fromEntries(
+            geometryResults
+              .filter((item) => item.status === "fulfilled")
+              .map((item) => item.value)
+          );
           setRouteGeometries(geometryMap);
+
+          if (Object.keys(geometryMap).length === 0 && availableRoutes.length > 0) {
+            setGeometryError("Routes were calculated, but map geometry could not be loaded.");
+          } else if (geometryResults.some((item) => item.status === "rejected")) {
+            setGeometryError("Some alternative route shapes could not be loaded. Available routes are still shown.");
+          }
         }
       } catch (err) {
         if (!cancelled) {
-          setGeometryError(
-            err.response?.data?.detail ||
-              "Unable to load route comparison geometry."
-          );
+          setGeometryError(getApiErrorMessage(err, "Unable to load route comparison geometry."));
         }
       } finally {
         if (!cancelled) {
@@ -384,12 +390,13 @@ const handleTrafficChange = async (nextScenario) => {
 
         <nav className="nav-links">
           <a href="#planner">Plan a trip</a>
-          <a href="#results">Route comparison</a>
+          <a href="#results">Journeys</a>
+          <a href="#map">Live map</a>
         </nav>
 
         <div className="nav-status">
           <span className="status-dot" />
-          Travel engine online
+          Delhi NCR · Route planning
         </div>
       </header>
 
@@ -398,17 +405,16 @@ const handleTrafficChange = async (nextScenario) => {
           <div className="hero-content">
             <div className="eyebrow">
               <Sparkles size={15} />
-              SMART ROUTE OPTIMIZATION
+              INTELLIGENT CITY NAVIGATION
             </div>
 
             <h1>
-              Every journey has a
-              <span> smarter route.</span>
+              Move through the city.
+              <span>With a little more clarity.</span>
             </h1>
 
             <p>
-              Compare routes, optimize your travel and find the best way
-              to reach your destination.
+              Explore road and metro options, compare journey estimates and follow a clearer path from door to destination.
             </p>
           </div>
         </section>
@@ -418,7 +424,7 @@ const handleTrafficChange = async (nextScenario) => {
             <div className="section-heading">
               <div>
                 <span className="section-kicker">YOUR JOURNEY</span>
-                <h2>Where do you want to go?</h2>
+                <h2>Plan your next journey</h2>
                 <p className="planner-hint">Search an address, landmark or station. You can also use your device location.</p>
               </div>
               <span className="engine-tag">
@@ -480,7 +486,7 @@ const handleTrafficChange = async (nextScenario) => {
                   </>
                 ) : (
                   <>
-                    Find optimal routes
+                    Explore journeys
                     <ArrowRight size={18} />
                   </>
                 )}
@@ -501,20 +507,20 @@ const handleTrafficChange = async (nextScenario) => {
             <div className="results-heading">
               <div>
                 <span className="section-kicker">ROUTE ANALYSIS</span>
-                <h2>Choose your best route</h2>
+                <h2>Compare your travel options</h2>
                 <p>
                   {source} <ArrowRight size={14} /> {destination}
                 </p>
               </div>
               <span className="results-count">
-                Road route comparison
+                Road network options
               </span>
             </div>
-            <p className="routing-scope-note">These results compare road-network routes. Metro and bus itineraries will appear here once a verified transit dataset is connected.</p>
+            <p className="routing-scope-note">Road options use the C++ road-network engine. Metro directions use the configured static GTFS feed; estimates are indicative and are not live timetable predictions.</p>
             <div className="traffic-control">
               <div className="traffic-control-info">
-                <strong>Traffic Conditions</strong>
-                <span>Simulated traffic · Not live traffic</span>
+                <strong>Road traffic scenario</strong>
+                <span>Scenario modelling · Not live traffic</span>
               </div>
 
               <select
@@ -627,13 +633,15 @@ const handleTrafficChange = async (nextScenario) => {
             )}
 
             
-<div className="map-section">
+<MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney} />
+
+<div className="map-section" id="map">
   <div className="map-section-heading">
     <div>
       <span className="section-kicker">GEOGRAPHIC VIEW</span>
-      <h3>Your journey on the map</h3>
+      <h3>Your journey, on the map</h3>
       <p>
-        Road-level visualization of {source} to {destination}.
+        Compare the road network with the metro line, stations and interchange points for {source} to {destination}.
       </p>
     </div>
   </div>
@@ -653,7 +661,7 @@ const handleTrafficChange = async (nextScenario) => {
     </div>
   )}
 
-  {!geometryLoading && !geometryError && geometry && (
+  {!geometryLoading && geometry && selectedResult?.found && (
     <>
       <MapView
         geometry={geometry.geometry}
@@ -667,6 +675,9 @@ const handleTrafficChange = async (nextScenario) => {
           ...selectedResult.destination_node,
           name: destination,
         }}
+        metroJourney={metroJourney}
+        journeyOrigin={sourceLocation}
+        journeyDestination={destinationLocation}
       />
       <div className="road-metrics">
         <div>

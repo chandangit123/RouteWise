@@ -122,6 +122,9 @@ export default function MapView({
   selectedMode = "shortest",
   source = null,
   destination = null,
+  metroJourney = null,
+  journeyOrigin = null,
+  journeyDestination = null,
 }) {
   // Route-specific colors and labels
   const routeStyles = {
@@ -162,12 +165,19 @@ export default function MapView({
     ([, data]) => data.geometry
   );
 
-  // Fallback to selected route geometry
-  const mapPositions = routePositions.length
-    ? routePositions
-    : geometry;
+  // Include metro shape geometry when fitting the combined journey.
+  const metroPositions = (metroJourney?.legs || []).flatMap((leg) => leg.geometry || []);
+  const roadPositions = routePositions.length ? routePositions : geometry;
+  const accessPositions = journeyOrigin && metroJourney?.origin_station
+    ? [[Number(journeyOrigin.lat ?? journeyOrigin.latitude), Number(journeyOrigin.lon ?? journeyOrigin.longitude ?? journeyOrigin.lng)], [metroJourney.origin_station.latitude, metroJourney.origin_station.longitude]]
+    : [];
+  const egressPositions = journeyDestination && metroJourney?.destination_station
+    ? [[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude], [Number(journeyDestination.lat ?? journeyDestination.latitude), Number(journeyDestination.lon ?? journeyDestination.longitude ?? journeyDestination.lng)]]
+    : [];
+  const mapPositions = [...roadPositions, ...metroPositions, ...accessPositions, ...egressPositions]
+    .filter((point) => Array.isArray(point) && point.length >= 2 && point.every((value) => Number.isFinite(Number(value))));
 
-  if (!mapPositions || mapPositions.length === 0) {
+  if (mapPositions.length === 0) {
     return (
       <div className="map-placeholder">
         Road geometry is not available.
@@ -175,12 +185,12 @@ export default function MapView({
     );
   }
 
-  const sourcePosition = source
-    ? [source.latitude, source.longitude]
+  const sourcePosition = source && Number.isFinite(Number(source.latitude)) && Number.isFinite(Number(source.longitude))
+    ? [Number(source.latitude), Number(source.longitude)]
     : null;
 
-  const destinationPosition = destination
-    ? [destination.latitude, destination.longitude]
+  const destinationPosition = destination && Number.isFinite(Number(destination.latitude)) && Number.isFinite(Number(destination.longitude))
+    ? [Number(destination.latitude), Number(destination.longitude)]
     : null;
 
   return (
@@ -297,6 +307,56 @@ export default function MapView({
           ))}
 
 
+
+        {/* Approximate first/last-mile connectors (straight-line, not pedestrian routing) */}
+        {accessPositions.length === 2 && accessPositions.every((point) => point.every(Number.isFinite)) && (
+          <Polyline positions={accessPositions} pathOptions={{ color: "#64748b", weight: 4, dashArray: "5 7", opacity: 0.9 }}>
+            <Popup>Approximate walk to the first metro station</Popup>
+          </Polyline>
+        )}
+        {egressPositions.length === 2 && egressPositions.every((point) => point.every(Number.isFinite)) && (
+          <Polyline positions={egressPositions} pathOptions={{ color: "#64748b", weight: 4, dashArray: "5 7", opacity: 0.9 }}>
+            <Popup>Approximate walk from the final metro station</Popup>
+          </Polyline>
+        )}
+
+        {/* GTFS metro line shapes */}
+        {(metroJourney?.legs || []).map((leg, index) => {
+          const positions = leg.geometry || [];
+          if (positions.length < 2) return null;
+          const rawLineColor = String(leg.line_color || "").replace(/^#/, "");
+          const color = leg.mode === "walk" ? "#64748b" : (/^[0-9a-fA-F]{6}$/.test(rawLineColor) ? `#${rawLineColor}` : "#176b50");
+          return (
+            <React.Fragment key={`metro-${leg.from.stop_id}-${leg.to.stop_id}-${index}`}>
+              <Polyline
+                positions={positions}
+                pathOptions={{
+                  color,
+                  weight: leg.mode === "walk" ? 4 : 6,
+                  opacity: 0.95,
+                  dashArray: leg.mode === "walk" ? "7 7" : undefined,
+                  lineCap: "round",
+                  lineJoin: "round",
+                }}
+              >
+                <Popup>
+                  <strong>{leg.mode === "walk" ? "Station transfer" : leg.line}</strong>
+                  <br />{leg.from.name} → {leg.to.name}
+                  <br />Indicative duration: {Math.round(leg.duration_seconds / 60)} min
+                </Popup>
+              </Polyline>
+              <CircleMarker center={[leg.from.latitude, leg.from.longitude]} radius={5} pathOptions={{ color: "#ffffff", weight: 2, fillColor: color, fillOpacity: 1 }}>
+                <Popup><strong>{leg.from.name}</strong><br />{leg.mode === "walk" ? "Transfer point" : leg.line}</Popup>
+              </CircleMarker>
+            </React.Fragment>
+          );
+        })}
+        {metroJourney?.destination_station && (
+          <CircleMarker center={[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude]} radius={6} pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#176b50", fillOpacity: 1 }}>
+            <Popup><strong>{metroJourney.destination_station.name}</strong><br />Metro alighting station</Popup>
+          </CircleMarker>
+        )}
+
         {/* ---------------------------------- */}
         {/* STARTING POINT */}
         {/* ---------------------------------- */}
@@ -379,6 +439,13 @@ export default function MapView({
             )}
           </div>
         ))}
+
+        {metroJourney && (
+          <div className="metro-route-legend-item">
+            <span className="legend-line metro-legend-line" />
+            <span>Metro</span>
+          </div>
+        )}
       </div>
 
 

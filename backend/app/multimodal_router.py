@@ -139,14 +139,14 @@ class MultimodalRouter:
         # State includes current line so changing line without a GTFS transfer
         # edge is not silently treated as a valid interchange.
         initial = (start, None)
-        queue: list[tuple[float, int, str, str | None]] = [(0.0, 0, start, None)]
-        best = {initial: (0.0, 0)}
+        queue: list[tuple[float, float, int, str, str | None]] = [(0.0, 0.0, 0, start, None)]
+        best = {initial: (0.0, 0.0, 0)}
         previous: dict[tuple[str, str | None], tuple[tuple[str, str | None], MobilityEdge]] = {}
         final = None
         while queue:
-            cost, transfers, node, last_route = heapq.heappop(queue)
+            primary, duration, transfers, node, last_route = heapq.heappop(queue)
             state = (node, last_route)
-            if (cost, transfers) != best.get(state):
+            if (primary, duration, transfers) != best.get(state):
                 continue
             if node == end:
                 final = state
@@ -164,14 +164,20 @@ class MultimodalRouter:
                 if edge.transfer:
                     next_route = None
                 next_transfers = transfers + int(edge.transfer)
-                next_cost = cost + self._edge_weight(edge, strategy)
+                next_duration = duration + edge.duration_s
+                next_primary = (
+                    next_transfers if strategy == "fewest_transfers"
+                    else next_duration + TRANSFER_PENALTY_SECONDS * next_transfers
+                         + 0.2 * (next_duration if edge.mode != "metro" else 0.0)
+                         if strategy == "balanced" else next_duration
+                )
                 next_state = (edge.target, next_route)
-                candidate = (next_cost, next_transfers)
+                candidate = (next_primary, next_duration, next_transfers)
                 old = best.get(next_state)
                 if old is None or candidate < old:
                     best[next_state] = candidate
                     previous[next_state] = (state, edge)
-                    heapq.heappush(queue, (next_cost, next_transfers, edge.target, next_route))
+                    heapq.heappush(queue, (next_primary, next_duration, next_transfers, edge.target, next_route))
         if final is None:
             return None
         path: list[MobilityEdge] = []
@@ -265,10 +271,17 @@ class MultimodalRouter:
                     journeys.append(journey)
         if not journeys:
             raise ValueError("No connected metro journey was found across the nearby station candidates.")
-        journeys.sort(key=lambda item: (
-            item["estimated_total_duration_seconds"] + item["optimization"]["transfer_penalty_seconds"] * item["transfer_count"],
-            item["transfer_count"], item["walking_distance_m"],
-        ))
+        def ranking(item):
+            duration = item["estimated_total_duration_seconds"]
+            transfers = item["transfer_count"]
+            walking = item["walking_distance_m"]
+            if strategy == "fewest_transfers":
+                return (transfers, duration, walking)
+            if strategy == "balanced":
+                return (duration + TRANSFER_PENALTY_SECONDS * transfers + 0.2 * walking / WALK_SPEED_MPS, duration, transfers)
+            return (duration, transfers, walking)
+
+        journeys.sort(key=ranking)
         unique, signatures = [], set()
         for item in journeys:
             signature = (tuple(item["candidate_pair"]), tuple((leg["line_id"], leg["from"]["stop_id"], leg["to"]["stop_id"]) for leg in item["legs"]))

@@ -122,6 +122,7 @@ export default function MapView({
   selectedMode = "shortest",
   source = null,
   destination = null,
+  metroJourney = null,
 }) {
   // Route-specific colors and labels
   const routeStyles = {
@@ -162,10 +163,10 @@ export default function MapView({
     ([, data]) => data.geometry
   );
 
-  // Fallback to selected route geometry
-  const mapPositions = routePositions.length
-    ? routePositions
-    : geometry;
+  // Include metro shape geometry when fitting the combined journey.
+  const metroPositions = (metroJourney?.legs || []).flatMap((leg) => leg.geometry || []);
+  const roadPositions = routePositions.length ? routePositions : geometry;
+  const mapPositions = [...roadPositions, ...metroPositions];
 
   if (!mapPositions || mapPositions.length === 0) {
     return (
@@ -297,6 +298,43 @@ export default function MapView({
           ))}
 
 
+
+        {/* GTFS metro line shapes */}
+        {(metroJourney?.legs || []).map((leg, index) => {
+          const positions = leg.geometry || [];
+          if (positions.length < 2) return null;
+          const color = leg.mode === "walk" ? "#64748b" : (leg.line_color ? `#${leg.line_color}` : "#176b50");
+          return (
+            <React.Fragment key={`metro-${leg.from.stop_id}-${leg.to.stop_id}-${index}`}>
+              <Polyline
+                positions={positions}
+                pathOptions={{
+                  color,
+                  weight: leg.mode === "walk" ? 4 : 6,
+                  opacity: 0.95,
+                  dashArray: leg.mode === "walk" ? "7 7" : undefined,
+                  lineCap: "round",
+                  lineJoin: "round",
+                }}
+              >
+                <Popup>
+                  <strong>{leg.mode === "walk" ? "Station transfer" : leg.line}</strong>
+                  <br />{leg.from.name} → {leg.to.name}
+                  <br />Indicative duration: {Math.round(leg.duration_seconds / 60)} min
+                </Popup>
+              </Polyline>
+              <CircleMarker center={[leg.from.latitude, leg.from.longitude]} radius={5} pathOptions={{ color: "#ffffff", weight: 2, fillColor: color, fillOpacity: 1 }}>
+                <Popup><strong>{leg.from.name}</strong><br />{leg.mode === "walk" ? "Transfer point" : leg.line}</Popup>
+              </CircleMarker>
+            </React.Fragment>
+          );
+        })}
+        {metroJourney?.destination_station && (
+          <CircleMarker center={[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude]} radius={6} pathOptions={{ color: "#ffffff", weight: 2, fillColor: "#176b50", fillOpacity: 1 }}>
+            <Popup><strong>{metroJourney.destination_station.name}</strong><br />Metro alighting station</Popup>
+          </CircleMarker>
+        )}
+
         {/* ---------------------------------- */}
         {/* STARTING POINT */}
         {/* ---------------------------------- */}
@@ -379,6 +417,13 @@ export default function MapView({
             )}
           </div>
         ))}
+
+        {metroJourney && (
+          <div className="metro-route-legend-item">
+            <span className="legend-line metro-legend-line" />
+            <span>Metro</span>
+          </div>
+        )}
       </div>
 
 

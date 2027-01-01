@@ -1,715 +1,206 @@
-import MapView from "../components/MapView";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowLeftRight,
-  ArrowRight,
-  MapPin,
-  Navigation,
-  Route,
-  Clock,
-  Wallet,
-  Ruler,
-  Loader2,
-  AlertCircle,
-  Sparkles,
+  ArrowDownUp, ArrowRight, Activity, Clock3, Compass, Footprints,
+  Layers3, LocateFixed, MapPin, Menu, Navigation2, Route, ShieldCheck,
+  Sparkles, TrainFront, Wallet, X, Zap, ChevronDown, CircleDot,
 } from "lucide-react";
-// import { compareRoadRoutes } from "../services/api";
 import LocationSearch from "../components/LocationSearch";
+import MapView from "../components/MapView";
 import MetroJourneyPanel from "../components/MetroJourneyPanel";
-
 import {
-  compareRoadRoutes,
-  getRoadRouteGeometry,
+  compareRoadRoutes, getRoadRouteGeometry, getApiErrorMessage,
   updateTrafficScenario,
-  getApiErrorMessage,
 } from "../services/api";
-const modes = [
-  {
-    id: "shortest",
-    title: "Shortest",
-    subtitle: "Minimum distance",
-    icon: Ruler,
-  },
-  {
-    id: "cheapest",
-    title: "Cheapest",
-    subtitle: "Minimum cost",
-    icon: Wallet,
-  },
-  {
-    id: "fastest",
-    title: "Fastest",
-    subtitle: "Minimum travel time",
-    icon: Clock,
-  },
+
+const routeModes = [
+  { id: "fastest", title: "Fastest", detail: "Lowest estimated travel time", icon: Zap, accent: "lime" },
+  { id: "shortest", title: "Shortest", detail: "Least road distance", icon: Route, accent: "blue" },
+  { id: "cheapest", title: "Lowest cost", detail: "Lowest modelled road cost", icon: Wallet, accent: "amber" },
 ];
 
-function formatNumber(value) {
-  return Number(value).toLocaleString("en-IN", {
-    maximumFractionDigits: 2,
-  });
-}
+const format = (value, digits = 1) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: digits });
+const coord = (location, axis) => Number(axis === "lat" ? (location?.lat ?? location?.latitude) : (location?.lon ?? location?.longitude ?? location?.lng));
 
-function RouteResultCard({ mode, result, selected, onSelect }) {
-  const config = modes.find((item) => item.id === mode);
+function RouteOption({ mode, result, selected, onSelect }) {
+  const config = routeModes.find((item) => item.id === mode);
   const Icon = config.icon;
-
-  if (!result?.found) {
-    return (
-      <div className="route-card unavailable">
-        <h3>{config.title}</h3>
-        <p>{result?.message || "Route unavailable"}</p>
-      </div>
-    );
-  }
-
+  if (!result?.found) return <div className="rw-route-option unavailable"><span>{config.title}</span><strong>Unavailable</strong><small>{result?.message || "No route returned by the road engine."}</small></div>;
   return (
-    <button
-      type="button"
-      className={`route-card ${selected ? "selected" : ""}`}
-      onClick={onSelect}
-    >
-      <div className="route-card-top">
-        <div className="route-icon">
-          <Icon size={19} />
-        </div>
-        <span className="route-mode">{config.title}</span>
-        {selected && <span className="selected-label">Selected</span>}
-      </div>
-
-      <div className="route-primary">
-        <h2>{formatNumber(result.total_distance_km)} km</h2>
-        <p>{config.subtitle}</p>
-      </div>
-
-      <div className="route-stats">
-        <div>
-          <Wallet size={15} />
-          <span>₹{formatNumber(result.estimated_cost_inr)}</span>
-        </div>
-        <div>
-          <Clock size={15} />
-          <span>
-  {formatNumber(result.estimated_time_hours * 60)} min
-</span>
-        </div>
-      </div>
-
-      
-      <div className="route-path">
-        <span>
-          {result.number_of_road_nodes} road intersections
-        </span>
-      </div>
-
+    <button type="button" className={`rw-route-option ${selected ? "selected" : ""}`} onClick={onSelect}>
+      <div className="rw-option-top"><span className={`rw-option-icon ${config.accent}`}><Icon size={17}/></span><span>{config.title}</span>{selected && <b>SELECTED</b>}</div>
+      <strong className="rw-option-time">{format(result.estimated_time_hours * 60)} <small>min</small></strong>
+      <div className="rw-option-meta"><span>{format(result.total_distance_km)} km</span><span>₹{format(result.estimated_cost_inr, 0)} est.</span></div>
+      <div className="rw-option-track"><i style={{ width: selected ? "100%" : "62%" }}/></div>
+      <small>{config.detail}</small>
     </button>
   );
 }
 
-
 export default function Home() {
-  // const [cities, setCities] = useState([]);
-
-  const [source, setSource] = useState("");
-  const [destination, setDestination] = useState("");
-
   const [sourceLocation, setSourceLocation] = useState(null);
   const [destinationLocation, setDestinationLocation] = useState(null);
-
+  const [source, setSource] = useState("");
+  const [destination, setDestination] = useState("");
   const [results, setResults] = useState(null);
-  const [selectedMode, setSelectedMode] = useState("shortest");
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  const [geometryLoading, setGeometryLoading] = useState(false);
-  const [geometryError, setGeometryError] = useState("");
+  const [selectedMode, setSelectedMode] = useState("fastest");
   const [routeGeometries, setRouteGeometries] = useState({});
   const [metroJourney, setMetroJourney] = useState(null);
-
-  // Traffic scenario states
+  const [loading, setLoading] = useState(false);
+  const [geometryLoading, setGeometryLoading] = useState(false);
+  const [error, setError] = useState("");
   const [trafficScenario, setTrafficScenario] = useState("normal");
-  const [trafficLoading, setTrafficLoading] = useState(true);
-  const [trafficError, setTrafficError] = useState("");
+  const [trafficLoading, setTrafficLoading] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
 
-  // Initialize default traffic scenario
-  useEffect(() => {
-    let isMounted = true;
+  useEffect(() => { updateTrafficScenario("normal").catch(() => {}); }, []);
 
-    updateTrafficScenario("normal")
-      .catch((err) => {
-        console.error("Initial traffic setup failed:", err);
-
-        if (isMounted) {
-          setTrafficError(
-            "Unable to initialize traffic conditions."
-          );
-        }
-      })
-      .finally(() => {
-        if (isMounted) {
-          setTrafficLoading(false);
-        }
-      });
-
-    return () => {
-      isMounted = false;
+  const normalized = useMemo(() => {
+    if (!sourceLocation || !destinationLocation) return null;
+    return {
+      source: { name: sourceLocation.name, lat: coord(sourceLocation, "lat"), lon: coord(sourceLocation, "lon") },
+      destination: { name: destinationLocation.name, lat: coord(destinationLocation, "lat"), lon: coord(destinationLocation, "lon") },
     };
-  }, []);
-
-  function swapCities() {
-    const previousSource = sourceLocation;
-    const previousDestination = destinationLocation;
-
-    setSourceLocation(previousDestination);
-    setDestinationLocation(previousSource);
-
-    setSource(previousDestination?.name || "");
-    setDestination(previousSource?.name || "");
-
-    setResults(null);
-    setError("");
-  }
+  }, [sourceLocation, destinationLocation]);
 
   async function handleSearch(event) {
     event.preventDefault();
-
-    if (!sourceLocation || !destinationLocation) {
-      setError("Please search and select both locations.");
+    if (!normalized || !Number.isFinite(normalized.source.lat) || !Number.isFinite(normalized.destination.lat)) {
+      setError("Choose a valid starting point and destination from the search results.");
       return;
     }
-
-    // Support both Nominatim and normalized coordinate formats.
-    const sourceLat = Number(
-      sourceLocation.lat ?? sourceLocation.latitude
-    );
-
-    const sourceLon = Number(
-      sourceLocation.lon ?? sourceLocation.longitude
-    );
-
-    const destinationLat = Number(
-      destinationLocation.lat ?? destinationLocation.latitude
-    );
-
-    const destinationLon = Number(
-      destinationLocation.lon ?? destinationLocation.longitude
-    );
-
-    // Validate coordinates.
-    if (
-      !Number.isFinite(sourceLat) ||
-      !Number.isFinite(sourceLon) ||
-      !Number.isFinite(destinationLat) ||
-      !Number.isFinite(destinationLon)
-    ) {
-      setError(
-        "Invalid location coordinates. Please select your locations again."
-      );
-
-      console.error("Invalid location objects:", {
-        sourceLocation,
-        destinationLocation,
-      });
-
+    if (normalized.source.lat === normalized.destination.lat && normalized.source.lon === normalized.destination.lon) {
+      setError("Your starting point and destination must be different.");
       return;
     }
-
-    // Compare actual numeric coordinates.
-    if (
-      sourceLat === destinationLat &&
-      sourceLon === destinationLon
-    ) {
-      setError("Source and destination cannot be the same.");
-      return;
-    }
-
-    // Normalize locations for the backend API.
-    const source = {
-      name: sourceLocation.name,
-      lat: sourceLat,
-      lon: sourceLon,
-    };
-
-    const destination = {
-      name: destinationLocation.name,
-      lat: destinationLat,
-      lon: destinationLon,
-    };
-
-    setLoading(true);
-    setError("");
-    setResults(null);
-    setGeometryError("");
-
+    setLoading(true); setError(""); setResults(null); setRouteGeometries({}); setMetroJourney(null);
     try {
-      const data = await compareRoadRoutes(source, destination);
-
+      const data = await compareRoadRoutes(normalized.source, normalized.destination);
       setResults(data.routes);
-
-      const preferred = ["shortest", "cheapest", "fastest"].find(
-        (mode) => data.routes[mode]?.found
-      );
-
-      setSelectedMode(preferred || "shortest");
+      const first = ["fastest", "shortest", "cheapest"].find((key) => data.routes[key]?.found);
+      setSelectedMode(first || "fastest");
     } catch (err) {
-      setError(getApiErrorMessage(err, "Could not calculate routes. Please try again."));
-    } finally {
-      setLoading(false);
-    }
+      setError(getApiErrorMessage(err, "We couldn't calculate routes. Check that the routing service is running."));
+    } finally { setLoading(false); }
   }
 
-
-const handleTrafficChange = async (nextScenario) => {
-  if (nextScenario === trafficScenario || trafficLoading) return;
-
-  setTrafficLoading(true);
-  setTrafficError("");
-
-  try {
-    // Apply the selected traffic scenario to the backend
-    await updateTrafficScenario(nextScenario);
-
-    // Update the route comparison if a journey is already selected
-    if (results && sourceLocation && destinationLocation) {
-      const normalizedSource = {
-        name: source,
-        lat: Number(sourceLocation.lat ?? sourceLocation.latitude),
-        lon: Number(
-          sourceLocation.lon ??
-          sourceLocation.lng ??
-          sourceLocation.longitude
-        ),
-      };
-
-      const normalizedDestination = {
-        name: destination,
-        lat: Number(destinationLocation.lat ?? destinationLocation.latitude),
-        lon: Number(
-          destinationLocation.lon ??
-          destinationLocation.lng ??
-          destinationLocation.longitude
-        ),
-      };
-
-      const data = await compareRoadRoutes(
-        normalizedSource,
-        normalizedDestination
-      );
-
-      setResults(data.routes);
-    }
-
-    setTrafficScenario(nextScenario);
-  } catch (err) {
-    console.error("Traffic scenario update failed:", err);
-
-    setTrafficError(
-      err.response?.data?.detail ||
-      "Unable to update the traffic scenario. Please try again."
-    );
-  } finally {
-    setTrafficLoading(false);
-  }
-};
-
-
-  const selectedResult = results?.[selectedMode];
-
-  // Fetch road geometry whenever the selected route changes
-  
-
-  // Fetch geometry for all available routes whenever comparison results change
   useEffect(() => {
-    if (!results) {
-      return;
-    }
-
+    if (!results) return undefined;
     let cancelled = false;
-
-    async function loadAllRouteGeometries() {
+    async function loadGeometry() {
       setGeometryLoading(true);
-      setGeometryError("");
-
-      try {
-        const availableRoutes = Object.entries(results).filter(
-          ([, result]) => result?.found && result.path?.length >= 2
-        );
-
-        const geometryResults = await Promise.allSettled(
-          availableRoutes.map(async ([mode, result]) => {
-            const data = await getRoadRouteGeometry(result.path, mode);
-            return [mode, data];
-          })
-        );
-
-        if (!cancelled) {
-          const geometryMap = Object.fromEntries(
-            geometryResults
-              .filter((item) => item.status === "fulfilled")
-              .map((item) => item.value)
-          );
-          setRouteGeometries(geometryMap);
-
-          if (Object.keys(geometryMap).length === 0 && availableRoutes.length > 0) {
-            setGeometryError("Routes were calculated, but map geometry could not be loaded.");
-          } else if (geometryResults.some((item) => item.status === "rejected")) {
-            setGeometryError("Some alternative route shapes could not be loaded. Available routes are still shown.");
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setGeometryError(getApiErrorMessage(err, "Unable to load route comparison geometry."));
-        }
-      } finally {
-        if (!cancelled) {
-          setGeometryLoading(false);
-        }
-      }
+      const entries = Object.entries(results).filter(([, item]) => item?.found && item.path?.length >= 2);
+      const settled = await Promise.allSettled(entries.map(async ([mode, item]) => [mode, await getRoadRouteGeometry(item.path, mode)]));
+      if (!cancelled) setRouteGeometries(Object.fromEntries(settled.filter((item) => item.status === "fulfilled").map((item) => item.value)));
+      if (!cancelled) setGeometryLoading(false);
     }
-
-    loadAllRouteGeometries();
-
-    return () => {
-      cancelled = true;
-    };
+    loadGeometry();
+    return () => { cancelled = true; };
   }, [results]);
 
-  const geometry = routeGeometries[selectedMode] || null;
+  async function changeTraffic(value) {
+    setTrafficLoading(true);
+    try {
+      await updateTrafficScenario(value);
+      setTrafficScenario(value);
+      if (normalized && results) {
+        const data = await compareRoadRoutes(normalized.source, normalized.destination);
+        setResults(data.routes);
+      }
+    } catch (err) { setError(getApiErrorMessage(err, "Traffic scenario could not be updated.")); }
+    finally { setTrafficLoading(false); }
+  }
+
+  function swapLocations() {
+    setSourceLocation(destinationLocation); setDestinationLocation(sourceLocation);
+    setSource(destination); setDestination(source); setResults(null); setMetroJourney(null); setError("");
+  }
+
+  const selectedResult = results?.[selectedMode];
+  const activeMap = Object.keys(routeGeometries).length > 0 || Boolean(metroJourney);
 
   return (
-    <div className="app-shell">
-
-      <header className="navbar">
-        <a className="brand" href="/">
-          <div className="brand-icon">
-            <Route size={22} />
-          </div>
-          <span>Route<span className="brand-highlight">Wise</span></span>
-        </a>
-
-        <nav className="nav-links">
-          <a href="#planner">Plan a trip</a>
-          <a href="#results">Journeys</a>
-          <a href="#map">Live map</a>
+    <div className="rw-app">
+      <header className="rw-nav">
+        <a className="rw-brand" href="#top" aria-label="RouteWise home"><span className="rw-brand-mark"><Route size={19}/></span><span>route<span>wise</span></span><small>MOVE WITH INTENT</small></a>
+        <nav className={mobileNav ? "rw-nav-links open" : "rw-nav-links"}>
+          <a href="#planner" onClick={() => setMobileNav(false)}>Plan a journey</a>
+          <a href="#map" onClick={() => setMobileNav(false)}>Explore map</a>
+          <a href="#network" onClick={() => setMobileNav(false)}>Network</a>
         </nav>
-
-        <div className="nav-status">
-          <span className="status-dot" />
-          Delhi NCR · Route planning
-        </div>
+        <div className="rw-nav-right"><span className="rw-network-pill"><i/> ROUTING ENGINE READY</span><button className="rw-mobile-menu" onClick={() => setMobileNav((v) => !v)} aria-label="Toggle navigation">{mobileNav ? <X/> : <Menu/>}</button><a href="#planner" className="rw-nav-cta">Plan a trip <ArrowRight size={15}/></a></div>
       </header>
 
-      <main>
-        <section className="hero">
-          <div className="hero-content">
-            <div className="eyebrow">
-              <Sparkles size={15} />
-              INTELLIGENT CITY NAVIGATION
+      <main id="top">
+        <section className="rw-hero">
+          <div className="rw-hero-grid">
+            <div className="rw-hero-copy">
+              <div className="rw-eyebrow"><span/> THE CITY, CONNECTED <span className="rw-eyebrow-line"/></div>
+              <h1>Every journey.<br/><em>Smarter by design.</em></h1>
+              <p>One clear view across roads and metro. Compare your options, understand every connection, and move through the city with confidence.</p>
+              <div className="rw-hero-proof"><span><ShieldCheck size={15}/> Data-aware routing</span><span><Layers3 size={15}/> Multi-network thinking</span></div>
+              <a className="rw-hero-link" href="#planner">Find your way <ArrowRight size={16}/></a>
             </div>
+            <div className="rw-hero-visual" aria-label="RouteWise map preview">
+              <div className="rw-visual-top"><span><i/> DELHI NCR NETWORK</span><span>ROUTEWISE / 02</span></div>
+              <div className="rw-map-art">
+                <div className="rw-map-grid"/>
+                <svg viewBox="0 0 620 390" role="img" aria-label="Abstract road and metro network illustration">
+                  <path className="rw-map-road" d="M-20 295 C100 270 115 190 225 205 S380 310 650 125"/>
+                  <path className="rw-map-road secondary" d="M30 -10 C110 80 220 75 300 150 S430 245 620 260"/>
+                  <path className="rw-map-road secondary" d="M80 400 C180 300 235 290 315 180 S470 50 570 -10"/>
+                  <path className="rw-map-metro" d="M45 325 L155 260 L245 280 L335 180 L420 145 L560 55"/>
+                  <path className="rw-map-metro alt" d="M155 260 L205 155 L315 105 L420 145"/>
+                  <g className="rw-map-stations"><circle cx="155" cy="260" r="7"/><circle cx="245" cy="280" r="7"/><circle cx="335" cy="180" r="7"/><circle cx="420" cy="145" r="7"/><circle cx="560" cy="55" r="7"/></g>
+                  <circle className="rw-map-origin" cx="45" cy="325" r="9"/><circle className="rw-map-destination" cx="560" cy="55" r="9"/>
+                </svg>
+                <div className="rw-map-label origin"><span/> START POINT <b>Central Delhi</b></div>
+                <div className="rw-map-label destination"><span/> DESTINATION <b>Connected city</b></div>
+                <div className="rw-map-floating"><span><i/> ROUTE INTELLIGENCE</span><strong>Multiple ways<br/>to get there.</strong><small>Road + Metro · Indicative network view</small></div>
+              </div>
+              <div className="rw-visual-bottom"><span><b>01</b> Road network</span><span><b>02</b> Metro connections</span><span><b>03</b> Journey options</span></div>
+            </div>
+          </div>
+          <div className="rw-hero-foot"><span>BUILT AROUND THE WAY CITIES ACTUALLY MOVE</span><span>DELHI NCR <ArrowRight size={13}/> AND BEYOND</span></div>
+        </section>
 
-            <h1>
-              Move through the city.
-              <span>With a little more clarity.</span>
-            </h1>
+        <section className="rw-planner-wrap" id="planner">
+          <div className="rw-planner-intro"><div><span className="rw-kicker">01 / JOURNEY PLANNER</span><h2>Where are you<br/>headed?</h2></div><p>Start with two places.<br/>We'll map the possibilities.</p></div>
+          <form className="rw-planner-card" onSubmit={handleSearch}>
+            <div className="rw-planner-head"><div><span className="rw-live-dot"/> NEW JOURNEY</div><span>ROAD + METRO OPTIONS</span></div>
+            <div className="rw-fields">
+              <LocationSearch label="YOUR STARTING POINT" placeholder="Search a place, station or address" selectedLocation={sourceLocation} allowCurrentLocation onSelect={(location) => { setSourceLocation(location); setSource(location?.name || ""); setResults(null); setError(""); }}/>
+              <button type="button" className="rw-swap" onClick={swapLocations} aria-label="Swap origin and destination"><ArrowDownUp size={17}/></button>
+              <LocationSearch label="YOUR DESTINATION" placeholder="Where do you want to go?" selectedLocation={destinationLocation} onSelect={(location) => { setDestinationLocation(location); setDestination(location?.name || ""); setResults(null); setError(""); }}/>
+            </div>
+            <div className="rw-planner-bottom"><div className="rw-plan-note"><ShieldCheck size={15}/> Real locations · Existing road engine · Configured metro data</div><button type="submit" className="rw-submit" disabled={loading}>{loading ? <><span className="rw-button-spinner"/> Calculating</> : <>Find my route <ArrowRight size={17}/></>}</button></div>
+            {error && <div className="rw-error"><X size={15}/>{error}</div>}
+          </form>
+        </section>
 
-            <p>
-              Explore road and metro options, compare journey estimates and follow a clearer path from door to destination.
-            </p>
+        <section className="rw-map-section" id="map">
+          <div className="rw-section-head"><div><span className="rw-kicker">02 / SPATIAL OVERVIEW</span><h2>The city is your<br/><em>playing field.</em></h2></div><p>See your route in context. Switch between road options and metro connections as the journey takes shape.</p></div>
+          <div className="rw-map-frame">
+            <div className="rw-map-frame-head"><div><span className="rw-map-live"/><strong>NETWORK VIEW</strong><small>{activeMap ? "ROUTE GEOMETRY LOADED" : "AWAITING YOUR JOURNEY"}</small></div><span>OPENSTREETMAP <span>·</span> LEAFLET</span></div>
+            <div className="rw-map-canvas">
+              <MapView geometry={routeGeometries[selectedMode]?.geometry || []} routes={routeGeometries} selectedMode={selectedMode} source={selectedResult?.source_node ? {...selectedResult.source_node, name: source} : null} destination={selectedResult?.destination_node ? {...selectedResult.destination_node, name: destination} : null} metroJourney={metroJourney} journeyOrigin={sourceLocation} journeyDestination={destinationLocation}/>
+              {!activeMap && <div className="rw-map-empty"><div className="rw-map-empty-icon"><Compass size={25}/></div><span>YOUR MAP STARTS HERE</span><strong>Choose a destination.<br/>We'll take it from there.</strong><small>Real map geometry appears after a route is calculated.</small></div>}
+              {geometryLoading && <div className="rw-map-loading"><span className="rw-button-spinner"/> Loading route geometry…</div>}
+            </div>
+            <div className="rw-map-frame-foot"><span><i className="rw-legend-road"/> ROAD ROUTE</span><span><i className="rw-legend-metro"/> METRO LINE</span><span><i className="rw-legend-walk"/> WALKING ESTIMATE</span><span className="rw-map-disclaimer">Geometry shown only when supplied by routing data</span></div>
           </div>
         </section>
 
-        <section className="planner-section" id="planner">
-          <div className="planner-card">
-            <div className="section-heading">
-              <div>
-                <span className="section-kicker">YOUR JOURNEY</span>
-                <h2>Plan your next journey</h2>
-                <p className="planner-hint">Search an address, landmark or station. You can also use your device location.</p>
-              </div>
-              <span className="engine-tag">
-                <Navigation size={14} />
-                Powered by Dijkstra
-              </span>
-            </div>
+        {results && <section className="rw-results" id="results">
+          <div className="rw-section-head compact"><div><span className="rw-kicker">03 / ROUTE COMPARISON</span><h2>Choose your <em>way through.</em></h2></div><p>{source} <ArrowRight size={13}/> {destination}</p></div>
+          <div className="rw-result-grid">{routeModes.map((item) => <RouteOption key={item.id} mode={item.id} result={results[item.id]} selected={selectedMode === item.id} onSelect={() => setSelectedMode(item.id)}/>)}</div>
+          <div className="rw-traffic-row"><div><Activity size={17}/><span><strong>Road scenario modelling</strong><small>Simulated conditions · Not live traffic</small></span></div><select value={trafficScenario} onChange={(event) => changeTraffic(event.target.value)} disabled={trafficLoading}><option value="normal">Normal</option><option value="moderate">Moderate</option><option value="heavy">Heavy</option></select>{trafficLoading && <small>Updating…</small>}</div>
+          {selectedResult?.found && <div className="rw-selected-route"><div className="rw-selected-head"><div><span className="rw-kicker">SELECTED ROAD ROUTE</span><h3>{selectedMode} route <span>· C++ Dijkstra engine</span></h3></div><span className="rw-route-status"><i/> CALCULATED</span></div><div className="rw-metric-row"><div><span>DISTANCE</span><strong>{format(selectedResult.total_distance_km)} <small>km</small></strong></div><div><span>ESTIMATED TIME</span><strong>{format(selectedResult.estimated_time_hours * 60)} <small>min</small></strong></div><div><span>MODELLED COST</span><strong>₹{format(selectedResult.estimated_cost_inr, 0)}</strong></div><div><span>ROAD NODES</span><strong>{format(selectedResult.number_of_road_nodes, 0)}</strong></div></div></div>}
+          <MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney}/>
+        </section>}
 
-            <form onSubmit={handleSearch}>
-              
-<div className="city-inputs">
-  <LocationSearch
-    label="FROM"
-    placeholder="Search starting location..."
-    selectedLocation={sourceLocation}
-    allowCurrentLocation
-    onSelect={(location) => {
-      setSourceLocation(location);
-      setSource(location?.name || "");
-      setResults(null);
-      setError("");
-    }}
-  />
-
-  <button
-    type="button"
-    className="swap-button"
-    onClick={swapCities}
-    aria-label="Swap locations"
-  >
-    <ArrowLeftRight size={19} />
-  </button>
-
-  
-
-  <LocationSearch
-    label="TO"
-    placeholder="Search destination..."
-    selectedLocation={destinationLocation}
-    onSelect={(location) => {
-      setDestinationLocation(location);
-      setDestination(location?.name || "");
-      setResults(null);
-      setError("");
-    }}
-  />
-</div>
-
-
-              <button
-                className="search-button"
-                type="submit"
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="spin" size={18} />
-                    Calculating routes...
-                  </>
-                ) : (
-                  <>
-                    Explore journeys
-                    <ArrowRight size={18} />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {error && (
-              <div className="error-message">
-                <AlertCircle size={17} />
-                {error}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {results && (
-          <section className="results-section" id="results">
-            <div className="results-heading">
-              <div>
-                <span className="section-kicker">ROUTE ANALYSIS</span>
-                <h2>Compare your travel options</h2>
-                <p>
-                  {source} <ArrowRight size={14} /> {destination}
-                </p>
-              </div>
-              <span className="results-count">
-                Road network options
-              </span>
-            </div>
-            <p className="routing-scope-note">Road options use the C++ road-network engine. Metro directions use the configured static GTFS feed; estimates are indicative and are not live timetable predictions.</p>
-            <div className="traffic-control">
-              <div className="traffic-control-info">
-                <strong>Road traffic scenario</strong>
-                <span>Scenario modelling · Not live traffic</span>
-              </div>
-
-              <select
-                value={trafficScenario}
-                onChange={(e) => handleTrafficChange(e.target.value)}
-                disabled={trafficLoading}
-                className="traffic-select"
-              >
-                <option value="normal">Normal Traffic</option>
-                <option value="moderate">Moderate Traffic</option>
-                <option value="heavy">Heavy Traffic</option>
-              </select>
-
-              {trafficLoading && (
-                <span className="traffic-status">Updating routes...</span>
-              )}
-
-              {trafficError && (
-                <span className="traffic-error">{trafficError}</span>
-              )}
-            </div>
-            <div className="route-grid">
-              {modes.map((mode) => (
-                <RouteResultCard
-                  key={mode.id}
-                  mode={mode.id}
-                  result={results[mode.id]}
-                  selected={selectedMode === mode.id}
-                  onSelect={() => setSelectedMode(mode.id)}
-                />
-              ))}
-            </div>
-
-            {selectedResult?.found && (
-              <div className="selected-route-panel">
-                <div className="selected-panel-heading">
-                  <div>
-                    <span className="section-kicker">YOUR SELECTED ROUTE</span>
-                    <h3>{selectedMode.toUpperCase()} ROUTE</h3>
-                  </div>
-                  <span className="live-label">Calculated by C++ engine</span>
-                </div>
-
-                {/* Route Summary */}
-                <div className="summary-grid">
-                  <div className="summary-item">
-                    <Ruler size={19} />
-                    <span>Distance</span>
-                    <strong>
-                      {formatNumber(selectedResult.total_distance_km)} km
-                    </strong>
-                  </div>
-
-                  <div className="summary-item">
-                    <Wallet size={19} />
-                    <span>Estimated cost</span>
-                    <strong>
-                      ₹{formatNumber(selectedResult.estimated_cost_inr)}
-                    </strong>
-                  </div>
-
-                  <div className="summary-item">
-                    <Clock size={19} />
-                    <span>Travel time</span>
-                    <strong>
-                      {formatNumber(selectedResult.estimated_time_hours * 60)} min
-                    </strong>
-                  </div>
-                </div>
-
-                {/* Journey Breakdown */}
-                <div className="journey-details">
-                  <h4>Journey breakdown</h4>
-
-                  <div className="journey-line">
-                    {/* Starting Location */}
-                    <div className="journey-stop">
-                      <div className="journey-marker">
-                        <MapPin size={17} />
-                      </div>
-
-                      <div>
-                        <strong>{source}</strong>
-                        <small>
-                          Starting location · Snapped{" "}
-                          {(selectedResult.source_node.snap_distance_km * 1000).toFixed(0)} m
-                          from road
-                        </small>
-                      </div>
-                    </div>
-
-                    {/* Destination */}
-                    <div className="journey-stop">
-                      <div className="journey-marker">
-                        <Navigation size={17} />
-                      </div>
-
-                      <div>
-                        <strong>{destination}</strong>
-                        <small>
-                          Destination · Snapped{" "}
-                          {(selectedResult.destination_node.snap_distance_km * 1000).toFixed(0)} m
-                          from road
-                        </small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            
-<MetroJourneyPanel origin={sourceLocation} destination={destinationLocation} onJourneyChange={setMetroJourney} />
-
-<div className="map-section" id="map">
-  <div className="map-section-heading">
-    <div>
-      <span className="section-kicker">GEOGRAPHIC VIEW</span>
-      <h3>Your journey, on the map</h3>
-      <p>
-        Compare the road network with the metro line, stations and interchange points for {source} to {destination}.
-      </p>
-    </div>
-  </div>
-
-  {geometryLoading && (
-    <div className="map-placeholder">
-      <Loader2 className="spin" size={28} />
-      <h3>Finding the road route...</h3>
-      <p>Retrieving road geometry from OpenStreetMap routing data.</p>
-    </div>
-  )}
-
-  {geometryError && (
-    <div className="error-message">
-      <AlertCircle size={17} />
-      {geometryError}
-    </div>
-  )}
-
-  {!geometryLoading && geometry && selectedResult?.found && (
-    <>
-      <MapView
-        geometry={geometry.geometry}
-        routes={routeGeometries}
-        selectedMode={selectedMode}
-        source={{
-          ...selectedResult.source_node,
-          name: source,
-        }}
-        destination={{
-          ...selectedResult.destination_node,
-          name: destination,
-        }}
-        metroJourney={metroJourney}
-        journeyOrigin={sourceLocation}
-        journeyDestination={destinationLocation}
-      />
-      <div className="road-metrics">
-        <div>
-          <Ruler size={18} />
-          <span>Road distance</span>
-            <strong>
-              {formatNumber(geometry.road_distance_km)} km
-            </strong>   
-          </div>
-
-        <div>
-          <Clock size={18} />
-          <span>Road duration</span>
-          <strong>{geometry.road_duration_hours} hrs</strong>
-        </div>
-      </div>
-
-      <p className="map-attribution">
-  Road geometry from OpenStreetMap. Route optimization powered by the C++ Dijkstra engine.
-</p>
-    </>
-  )}
-</div>
-
-          </section>
-        )}
+        <section className="rw-network-section" id="network"><div className="rw-network-title"><div><span className="rw-kicker">04 / NETWORK INTELLIGENCE</span><h2>Clarity over<br/><em>assumptions.</em></h2></div><p>We show what the data supports — and make the gaps visible.</p></div><div className="rw-network-grid"><article><span className="rw-network-icon"><Route size={18}/></span><small>ROAD ROUTING</small><strong>C++ Dijkstra</strong><p>OpenStreetMap-derived road graph and route comparison.</p><b><i/> ENGINE INTEGRATED</b></article><article><span className="rw-network-icon"><TrainFront size={18}/></span><small>METRO NETWORK</small><strong>GTFS topology</strong><p>Configured feed supports station connectivity and indicative line paths.</p><b><i/> STATIC FEED</b></article><article><span className="rw-network-icon"><Footprints size={18}/></span><small>WALKING ACCESS</small><strong>Estimate only</strong><p>First and last-mile distances are not pedestrian-routed paths.</p><b className="muted"><i/> NOT ROUTED</b></article><article><span className="rw-network-icon"><Clock3 size={18}/></span><small>TIMETABLES</small><strong>Not connected</strong><p>Metro durations are distance-derived, not scheduled departures.</p><b className="muted"><i/> NO LIVE TIMES</b></article></div></section>
       </main>
-
-      <footer className="footer">
-        <span>RouteWise © 2027</span>
-        <span>Built with C++ · Dijkstra · FastAPI · React</span>
-      </footer>
+      <footer className="rw-footer"><a className="rw-brand" href="#top"><span className="rw-brand-mark"><Route size={17}/></span><span>route<span>wise</span></span></a><p>Intelligent journeys. Transparent data.</p><small>© 2027 ROUTEWISE · BUILT FOR THE WAY CITIES MOVE</small></footer>
     </div>
   );
 }

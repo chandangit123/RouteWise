@@ -53,6 +53,8 @@ class MetroNetwork:
         self.adjacency: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.shapes: dict[str, list[tuple[int, float, float]]] = {}
         self.service_periods: list[dict[str, Any]] = []
+        self.service_exceptions: dict[date, dict[str, int]] = defaultdict(dict)
+        self.trip_service_ids: set[str] = set()
         self._load()
 
     def _load(self) -> None:
@@ -108,6 +110,16 @@ class MetroNetwork:
                                      ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")},
                     })
 
+            for row in _read_csv(archive, "calendar_dates.txt"):
+                exception_date = _gtfs_date(row.get("date", ""))
+                service_id = row.get("service_id", "").strip()
+                try:
+                    exception_type = int(row.get("exception_type", ""))
+                except ValueError:
+                    continue
+                if exception_date and service_id and exception_type in (1, 2):
+                    self.service_exceptions[exception_date][service_id] = exception_type
+
             shape_rows: dict[str, list[tuple[int, float, float]]] = defaultdict(list)
             for row in _read_csv(archive, "shapes.txt"):
                 try:
@@ -127,6 +139,9 @@ class MetroNetwork:
             for row in _read_csv(archive, "trips.txt"):
                 trip_id = row.get("trip_id", "")
                 if trip_id:
+                    service_id = row.get("service_id", "").strip()
+                    if service_id:
+                        self.trip_service_ids.add(service_id)
                     trips[trip_id] = {
                         "route_id": row.get("route_id", ""),
                         "shape_id": row.get("shape_id", ""),
@@ -170,6 +185,7 @@ class MetroNetwork:
                         "distance_m": distance,
                         "duration_s": duration,
                         "transfer": False,
+                        "service_id": trip["service_id"],
                     })
 
             for row in _read_csv(archive, "transfers.txt"):
@@ -233,17 +249,31 @@ class MetroNetwork:
             coordinates = [[start["latitude"], start["longitude"]], [end["latitude"], end["longitude"]]]
         return coordinates
 
-    def status(self) -> dict[str, Any]:
-        today = date.today()
-        weekday_key = today.strftime("%A").lower()
-        current_periods = [
-            period for period in self.service_periods
-            if _gtfs_date(period["start_date"].replace("-", "")) <= today
+    def _active_service_ids(self, service_date: date) -> set[str]:
+        """Resolve weekly calendar rules plus GTFS calendar-date exceptions."""
+        weekday_key = service_date.strftime("%A").lower()
+        active = {
+            period["service_id"]
+            for period in self.service_periods
+            if _gtfs_date(period["start_date"].replace("-", "")) <= service_date
             <= _gtfs_date(period["end_date"].replace("-", ""))
             and period["weekdays"].get(weekday_key, False)
-        ]
+        }
+        # Feeds without calendar.txt may still be useful as static topology.
+        if not self.service_periods:
+            active.update(self.trip_service_ids)
+        for service_id, exception_type in self.service_exceptions.get(service_date, {}).items():
+            if exception_type == 1:
+                active.add(service_id)
+            elif exception_type == 2:
+                active.discard(service_id)
+        return active
+
+    def status(self) -> dict[str, Any]:
+        today = date.today()
         coverage_start = min((p["start_date"] for p in self.service_periods), default=None)
         coverage_end = max((p["end_date"] for p in self.service_periods), default=None)
+        active_today = self._active_service_ids(today)
         return {
             "status": "ready",
             "feed_file": self.feed_path.name,
@@ -254,10 +284,11 @@ class MetroNetwork:
             "service_calendar": {
                 "coverage_start": coverage_start,
                 "coverage_end": coverage_end,
-                "covers_today": bool(current_periods),
-                "active_service_ids_today": [p["service_id"] for p in current_periods],
+                "covers_today": bool(active_today),
+                "active_service_ids_today": sorted(active_today),
+                "calendar_date_exceptions": sum(len(items) for items in self.service_exceptions.values()),
             },
-            "routing": "GTFS stop sequences, explicit transfers and route shapes",
+            "routing": "GTFS stop sequences, service calendar, explicit transfers and route shapes",
             "timetable_status": "not_used",
             "time_estimates": "distance-based estimate; not a published timetable",
             "live_departures": False,
@@ -285,6 +316,11 @@ class MetroNetwork:
         if start["distance_m"] > MAX_ACCESS_WALK_METERS or end["distance_m"] > MAX_ACCESS_WALK_METERS:
             raise ValueError("Nearest metro station is more than 2 km away. Metro-only routing is not suitable for this journey.")
 
+        service_date = date.today()
+        active_services = self._active_service_ids(service_date)
+        if not active_services:
+            raise ValueError("The GTFS feed has no active metro service for today according to its calendar.")
+
         start_id, end_id = start["stop_id"], end["stop_id"]
         queue = [(0.0, start_id)]
         best = {start_id: 0.0}
@@ -297,6 +333,8 @@ class MetroNetwork:
             if current == end_id:
                 break
             for edge in self.adjacency.get(current, []):
+                if not edge["transfer"] and edge.get("service_id") not in active_services:
+                    continue
                 next_cost = cost + edge["duration_s"]
                 if next_cost < best.get(edge["to"], float("inf")):
                     best[edge["to"]] = next_cost
@@ -342,11 +380,15 @@ class MetroNetwork:
         transfer_count = sum(1 for leg in legs if leg["transfer"])
         return {
             "status": "indicative",
+            "service_date": service_date.isoformat(),
+            "active_service_ids": sorted(active_services),
             "origin_station": start,
             "destination_station": end,
             "access_walk_m": start["distance_m"],
             "egress_walk_m": end["distance_m"],
             "estimated_metro_duration_seconds": total_seconds,
+            "total_metro_distance_m": sum(leg["distance_m"] for leg in legs if leg["mode"] == "metro"),
+            "total_transfer_walk_m": sum(leg["distance_m"] for leg in legs if leg["mode"] == "walk"),
             "estimated_total_duration_seconds": total_seconds + (start["distance_m"] + end["distance_m"]) / 1.25,
             "transfer_count": transfer_count,
             "legs": legs,

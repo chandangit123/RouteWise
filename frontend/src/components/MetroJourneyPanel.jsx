@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Clock, Footprints, Loader2, TrainFront } from "lucide-react";
+import { AlertCircle, Clock, Footprints, Loader2, TrainFront, Route } from "lucide-react";
 import { getMetroStatus, planMetroJourney } from "../services/api";
 
 function formatDuration(seconds) {
@@ -105,7 +105,7 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
         <>
           <div className="metro-summary">
             <div><span>Estimated total time</span><strong><Clock size={16} /> {formatDuration(journey.estimated_total_duration_seconds)}</strong></div>
-            <div><span>Metro distance</span><strong>{formatDistance(journey.total_metro_distance_m)}</strong></div>
+            <div><span>Metro distance</span><strong><Route size={16} /> {formatDistance(journey.total_metro_distance_m)}</strong></div>
             <div><span>Line changes</span><strong>{journey.transfer_count}</strong></div>
           </div>
           <div className="metro-breakdown">

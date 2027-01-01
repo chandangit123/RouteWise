@@ -166,9 +166,9 @@ class MultimodalRouter:
                 next_transfers = transfers + int(edge.transfer)
                 next_duration = duration + edge.duration_s
                 next_primary = (
-                    next_transfers if strategy == "fewest_transfers"
-                    else next_duration + TRANSFER_PENALTY_SECONDS * next_transfers
-                         + 0.2 * (next_duration if edge.mode != "metro" else 0.0)
+                    float(next_transfers) if strategy == "fewest_transfers"
+                    else primary + edge.duration_s * (1.2 if edge.mode != "metro" else 1.0)
+                         + (TRANSFER_PENALTY_SECONDS if edge.transfer else 0.0)
                          if strategy == "balanced" else next_duration
                 )
                 next_state = (edge.target, next_route)

@@ -158,7 +158,7 @@ class MetroNetwork:
                 if trip_id in trips and stop_id in self.stops:
                     sequences[trip_id].append((sequence, stop_id))
 
-            seen_edges: set[tuple[str, str, str, str]] = set()
+            seen_edges: set[tuple[str, str, str, str, str]] = set()
             for trip_id, entries in sequences.items():
                 trip = trips[trip_id]
                 route_id, shape_id = trip["route_id"], trip["shape_id"]
@@ -167,7 +167,7 @@ class MetroNetwork:
                 entries.sort()
                 shape_points = self.shapes.get(shape_id, [])
                 for (_, from_id), (_, to_id) in zip(entries, entries[1:]):
-                    key = (from_id, to_id, route_id, shape_id)
+                    key = (from_id, to_id, route_id, shape_id, trip["service_id"])
                     if key in seen_edges:
                         continue
                     seen_edges.add(key)

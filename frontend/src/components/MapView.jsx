@@ -123,6 +123,8 @@ export default function MapView({
   source = null,
   destination = null,
   metroJourney = null,
+  journeyOrigin = null,
+  journeyDestination = null,
 }) {
   // Route-specific colors and labels
   const routeStyles = {
@@ -166,7 +168,13 @@ export default function MapView({
   // Include metro shape geometry when fitting the combined journey.
   const metroPositions = (metroJourney?.legs || []).flatMap((leg) => leg.geometry || []);
   const roadPositions = routePositions.length ? routePositions : geometry;
-  const mapPositions = [...roadPositions, ...metroPositions];
+  const accessPositions = journeyOrigin && metroJourney?.origin_station
+    ? [[Number(journeyOrigin.lat ?? journeyOrigin.latitude), Number(journeyOrigin.lon ?? journeyOrigin.longitude ?? journeyOrigin.lng)], [metroJourney.origin_station.latitude, metroJourney.origin_station.longitude]]
+    : [];
+  const egressPositions = journeyDestination && metroJourney?.destination_station
+    ? [[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude], [Number(journeyDestination.lat ?? journeyDestination.latitude), Number(journeyDestination.lon ?? journeyDestination.longitude ?? journeyDestination.lng)]]
+    : [];
+  const mapPositions = [...roadPositions, ...metroPositions, ...accessPositions, ...egressPositions];
 
   if (!mapPositions || mapPositions.length === 0) {
     return (
@@ -298,6 +306,18 @@ export default function MapView({
           ))}
 
 
+
+        {/* Approximate first/last-mile connectors (straight-line, not pedestrian routing) */}
+        {accessPositions.length === 2 && accessPositions.every((point) => point.every(Number.isFinite)) && (
+          <Polyline positions={accessPositions} pathOptions={{ color: "#64748b", weight: 4, dashArray: "5 7", opacity: 0.9 }}>
+            <Popup>Approximate walk to the first metro station</Popup>
+          </Polyline>
+        )}
+        {egressPositions.length === 2 && egressPositions.every((point) => point.every(Number.isFinite)) && (
+          <Polyline positions={egressPositions} pathOptions={{ color: "#64748b", weight: 4, dashArray: "5 7", opacity: 0.9 }}>
+            <Popup>Approximate walk from the final metro station</Popup>
+          </Polyline>
+        )}
 
         {/* GTFS metro line shapes */}
         {(metroJourney?.legs || []).map((leg, index) => {

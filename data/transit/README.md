@@ -1,24 +1,29 @@
-# Delhi NCR transit data
+# Delhi Metro GTFS input
 
-This directory is reserved for validated public-transport datasets used by RouteWise.
+Place a validated, licensed static GTFS ZIP at `data/transit/delhi_metro_gtfs.zip`.
 
-## Required inputs
+Required files: `stops.txt`, `routes.txt`, `trips.txt`, and `stop_times.txt`. Optional: `transfers.txt`, service calendars, and fare tables.
 
-Prefer official or licensed GTFS/GTFS-Realtime feeds where available. A static station/line graph can support indicative interchange planning but cannot establish live departures, service disruptions, exact platform assignments, or reliable door-to-door ETAs.
+## Data provenance
 
-Expected normalized tables:
-- `stops`: stop_id, name, latitude, longitude, parent_station, accessibility flags
-- `routes`: route_id, agency_id, short_name, long_name, mode
-- `trips`: trip_id, route_id, service_id, headsign
-- `stop_times`: trip_id, stop_id, stop_sequence, arrival_time, departure_time
-- `calendar` / `calendar_dates`: service availability
-- `transfers`: from_stop_id, to_stop_id, min_transfer_seconds, transfer_type
-- `fare_rules` / `fare_attributes`: only where an authoritative source exists
+Use a current feed published by DMRC or another authorized transport-data provider. Record its source URL, licence/terms, retrieval date, and service period before use. Do not scrape private endpoints or commit a feed unless redistribution is permitted. The raw ZIP is intentionally not committed.
 
-## Data governance
+## Current implementation limits
 
-- Record source URL, licence, retrieval timestamp, and dataset version.
-- Validate coordinate bounds, duplicate IDs, orphan references, and service calendars.
-- Never fabricate station exits, fares, schedules, or accessibility features.
-- Do not commit large raw GTFS archives or proprietary datasets. Store a reproducible acquisition/normalization script and document local paths.
-- Do not publish user location history.
+- Static stop sequence creates metro station connectivity.
+- Stop-to-stop time is an indicative distance/speed estimate, not a timetable prediction.
+- The planner does not yet calculate departure-time-aware service, headways, live disruptions, exact platforms, station exits, or official fares.
+- GTFS transfer records are used only when supplied.
+- First/last-mile station access is straight-line distance, not a pedestrian route.
+- Check feed service dates and provenance before relying on results.
+
+API: `/api/transit/metro/status`, `/api/transit/metro/stations/nearby`, and `/api/transit/metro/plan`. Without a configured feed, endpoints report unavailability rather than inventing routes.
+
+## Next milestones
+
+1. Obtain and validate an authorized DMRC GTFS feed.
+2. Add service-calendar validation and expiry warnings.
+3. Add a pedestrian graph for station access and interchange walks.
+4. Implement timetable-aware earliest-arrival routing.
+5. Add official fare rules and source metadata.
+6. Move unified multimodal graph search into the C++ routing engine.

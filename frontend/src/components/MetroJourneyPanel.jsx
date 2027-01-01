@@ -119,6 +119,9 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
             <strong>{formatDistance(journey.access_walk_m)}</strong>
           </div>
 
+          <div className="metro-leg-summary" aria-label="Journey mode summary">
+            {journey.legs.map((leg, index) => <span key={`mode-${index}`} className={leg.mode === "walk" ? "mode-chip walk" : "mode-chip metro"}>{leg.mode === "walk" ? "Walk" : leg.line}</span>)}
+          </div>
           <div className="metro-legs">
             {journey.legs.map((leg, index) => (
               <div className="metro-leg" key={`${leg.from.stop_id}-${leg.to.stop_id}-${index}`}>
@@ -127,7 +130,7 @@ export default function MetroJourneyPanel({ origin, destination, onJourneyChange
                 </div>
                 <div className="metro-leg-copy">
                   <strong>{leg.mode === "walk" ? "Station transfer" : leg.line}</strong>
-                  <span>{leg.from.name} → {leg.to.name}</span>
+                  <span>{leg.mode === "walk" ? `Change: ${leg.from.name} → ${leg.to.name}` : `${leg.from.name} → ${leg.to.name}`}</span>
                   <small>{formatDuration(leg.duration_seconds)} · {formatDistance(leg.distance_m)}</small>
                 </div>
               </div>

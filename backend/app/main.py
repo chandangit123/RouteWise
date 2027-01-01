@@ -22,7 +22,7 @@ road_router_lock = RLock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global road_router, metro_network, multimodal_router
+    global road_router, metro_network, multimodal_router, journey_planner
 
     print("\nStarting RouteWise API...")
     print("Initializing real road network...")
@@ -39,13 +39,16 @@ async def lifespan(app: FastAPI):
         try:
             metro_network = MetroNetwork(METRO_GTFS_PATH)
             multimodal_router = MultimodalRouter(metro_network)
+            journey_planner = JourneyPlanner(road_router, multimodal_router)
             print(f"Metro GTFS loaded: {metro_network.status()}")
             print(f"Unified mobility graph ready: {len(multimodal_router.graph.nodes)} nodes")
         except (ValueError, OSError) as error:
             metro_network = None
             multimodal_router = None
+            journey_planner = JourneyPlanner(road_router, None)
             print(f"Metro GTFS could not be loaded: {error}")
     else:
+        journey_planner = JourneyPlanner(road_router, None)
         print("Delhi Metro GTFS not configured; metro endpoints will report unavailable.")
 
     yield
@@ -54,6 +57,7 @@ async def lifespan(app: FastAPI):
     road_router = None
     metro_network = None
     multimodal_router = None
+    journey_planner = None
 
 # --------------------------------------------------
 # APPLICATION SETUP
@@ -665,11 +669,13 @@ def get_real_road_geometry(request: RoadRouteGeometryRequest):
 from pathlib import Path as _Path
 from .transit_router import MetroNetwork
 from .multimodal_router import MultimodalRouter
+from .journey_planner import JourneyPlanner
 
 TRANSIT_DATA_DIR = _Path(__file__).resolve().parents[2] / "data" / "transit"
 METRO_GTFS_PATH = TRANSIT_DATA_DIR / "delhi_metro_gtfs.zip"
 metro_network = None
 multimodal_router = None
+journey_planner = None
 metro_network_lock = RLock()
 
 
@@ -727,5 +733,30 @@ def plan_metro_journey(request: TransitJourneyRequest):
                 strategy=request.strategy,
                 alternatives=request.alternatives,
             )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+class JourneyPlanRequest(BaseModel):
+    origin: LocationPoint
+    destination: LocationPoint
+    preference: Literal['fastest', 'cheapest', 'least_walking', 'fewest_transfers', 'balanced'] = 'fastest'
+    permitted_modes: list[Literal['car', 'metro', 'walk']] = Field(default_factory=lambda: ['car', 'metro'], min_length=1)
+    alternatives: int = Field(default=5, ge=1, le=8)
+    departure_time: str | None = None
+    constraints: dict = Field(default_factory=dict)
+
+
+@app.post('/api/journeys/plan')
+def plan_unified_journey(request: JourneyPlanRequest):
+    if road_router is None or journey_planner is None:
+        raise HTTPException(status_code=503, detail='Journey routing services are not initialized.')
+    if request.departure_time:
+        raise HTTPException(status_code=422, detail='Scheduled departure-time routing is not supported by the configured data.')
+    if request.constraints:
+        raise HTTPException(status_code=422, detail='Journey constraints are not yet supported; remove constraints and retry.')
+    try:
+        with road_router_lock, metro_network_lock:
+            return journey_planner.plan(request.origin.model_dump(), request.destination.model_dump(),
+                preference=request.preference, modes=request.permitted_modes, alternatives=request.alternatives)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error))

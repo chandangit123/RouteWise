@@ -174,9 +174,10 @@ export default function MapView({
   const egressPositions = journeyDestination && metroJourney?.destination_station
     ? [[metroJourney.destination_station.latitude, metroJourney.destination_station.longitude], [Number(journeyDestination.lat ?? journeyDestination.latitude), Number(journeyDestination.lon ?? journeyDestination.longitude ?? journeyDestination.lng)]]
     : [];
-  const mapPositions = [...roadPositions, ...metroPositions, ...accessPositions, ...egressPositions];
+  const mapPositions = [...roadPositions, ...metroPositions, ...accessPositions, ...egressPositions]
+    .filter((point) => Array.isArray(point) && point.length >= 2 && point.every((value) => Number.isFinite(Number(value))));
 
-  if (!mapPositions || mapPositions.length === 0) {
+  if (mapPositions.length === 0) {
     return (
       <div className="map-placeholder">
         Road geometry is not available.
@@ -184,12 +185,12 @@ export default function MapView({
     );
   }
 
-  const sourcePosition = source
-    ? [source.latitude, source.longitude]
+  const sourcePosition = source && Number.isFinite(Number(source.latitude)) && Number.isFinite(Number(source.longitude))
+    ? [Number(source.latitude), Number(source.longitude)]
     : null;
 
-  const destinationPosition = destination
-    ? [destination.latitude, destination.longitude]
+  const destinationPosition = destination && Number.isFinite(Number(destination.latitude)) && Number.isFinite(Number(destination.longitude))
+    ? [Number(destination.latitude), Number(destination.longitude)]
     : null;
 
   return (
@@ -323,7 +324,8 @@ export default function MapView({
         {(metroJourney?.legs || []).map((leg, index) => {
           const positions = leg.geometry || [];
           if (positions.length < 2) return null;
-          const color = leg.mode === "walk" ? "#64748b" : (leg.line_color ? `#${leg.line_color}` : "#176b50");
+          const rawLineColor = String(leg.line_color || "").replace(/^#/, "");
+          const color = leg.mode === "walk" ? "#64748b" : (/^[0-9a-fA-F]{6}$/.test(rawLineColor) ? `#${rawLineColor}` : "#176b50");
           return (
             <React.Fragment key={`metro-${leg.from.stop_id}-${leg.to.stop_id}-${index}`}>
               <Polyline

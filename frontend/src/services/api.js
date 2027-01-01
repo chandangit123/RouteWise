@@ -2,11 +2,25 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "http://127.0.0.1:8000",
+  baseURL: import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000",
+  timeout: 30000,
   headers: {
     "Content-Type": "application/json",
   },
 });
+
+export function getApiErrorMessage(error, fallback = "Something went wrong. Please try again.") {
+  if (error?.code === "ECONNABORTED") {
+    return "The request took too long. Check that the backend is running and try again.";
+  }
+  if (!error?.response) {
+    return error?.message === "Network Error"
+      ? "Cannot reach RouteWise API. Make sure the backend is running."
+      : fallback;
+  }
+  const detail = error.response.data?.detail;
+  return typeof detail === "string" ? detail : fallback;
+}
 
 export const getCities = async () => {
   const response = await api.get("/api/cities");
@@ -42,9 +56,11 @@ export const getRouteGeometry = async (path) => {
 };
 
 
-export const searchPlaces = async (query) => {
+export const searchPlaces = async (query, signal) => {
   const response = await api.get("/api/places/search", {
     params: { q: query },
+    signal,
+    timeout: 18000,
   });
 
   return response.data;
@@ -72,7 +88,7 @@ export const calculateRoadRoute = async (
   return response.data;
 };
 
-export const compareRoadRoutes = async (source, destination) => {
+export const compareRoadRoutes = async (source, destination, signal) => {
   const response = await api.post("/api/road-routes/compare", {
     source: {
       name: source.name,
@@ -84,7 +100,7 @@ export const compareRoadRoutes = async (source, destination) => {
       latitude: Number(destination.lat),
       longitude: Number(destination.lon),
     },
-  });
+  }, { signal });
 
   return response.data;
 };

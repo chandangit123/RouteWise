@@ -672,6 +672,8 @@ const handleTrafficChange = async (nextScenario) => {
           name: destination,
         }}
         metroJourney={metroJourney}
+        journeyOrigin={sourceLocation}
+        journeyDestination={destinationLocation}
       />
       <div className="road-metrics">
         <div>
